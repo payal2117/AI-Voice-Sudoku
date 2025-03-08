@@ -6,6 +6,8 @@ from sudoku import Sudoku
 import pathlib
 import os
 from dotenv import load_dotenv
+import threading
+import json
 
 
 
@@ -21,7 +23,8 @@ class VoiceSudokuEngine:
         self.recognizer = sr.Recognizer()
         
         
-        self.speaker = pyttsx3.init()
+        # self.speaker = pyttsx3.init()
+        # self.is_speaking = False
         
         
         self.game = Sudoku(3)  
@@ -80,12 +83,31 @@ class VoiceSudokuEngine:
         
         response = self.model.generate_content(prompt)
         return response.text
-    
+
     def speak(self, text):
-        """Convert text to speech"""
+        """Convert text to speech using a new engine instance each time"""
         print(f"Speaking: {text}")
-        self.speaker.say(text)
-        self.speaker.runAndWait()
+        
+        # Create a separate thread for text-to-speech with a new engine
+        def speak_worker():
+            try:
+                # Create a fresh engine for each speech request
+                temp_speaker = pyttsx3.init()
+                temp_speaker.say(text)
+                temp_speaker.runAndWait()
+                # Explicitly delete the engine after use
+                del temp_speaker
+                print("Speech completed")
+            except Exception as e:
+                print(f"Error in speech engine: {e}")
+        
+        # Start speech in a separate thread
+        speech_thread = threading.Thread(target=speak_worker)
+        speech_thread.daemon = True
+        speech_thread.start()
+        
+        # Return immediately
+        return "Speaking in background"
     
     def new_game(self, difficulty='medium'):
         """Create a new Sudoku game with specified difficulty"""
@@ -109,72 +131,62 @@ class VoiceSudokuEngine:
             return f"Failed to create new game: {str(e)}"
         
     def update_game(self, command_data):
-        """Update the game state based on processed command"""
-        import json
-        
         try:
-            
-            command = json.loads(command_data)
-            
-            
-            if command.get('command_type') == 'placement':
-                row = command.get('row')
-                col = command.get('column')
-                value = command.get('value')
+                command = json.loads(command_data)
                 
-                
-                if not (1 <= row <= 9 and 1 <= col <= 9 and 1 <= value <= 9):
-                    return "Invalid input. Row, column, and value must be between 1 and 9."
-                
-                
-                row -= 1
-                col -= 1
-                
-                if self.original_board[row][col] != 0:
-                    return f"Can't modify position row {row+1}, column {col+1}. This is a fixed cell."
+                if command.get('command_type') == 'placement':
+                    # Your existing placement code is fine - no changes needed
+                    row = command.get('row')
+                    col = command.get('column')
+                    value = command.get('value')
                     
-                
-                self.current_board[row][col] = value
-                return f"Placed {value} at row {row+1}, column {col+1}."
-                
-            
-            elif command.get('command_type') == 'action':
-                action = command.get('action', '').lower()
-                
-                if action == 'new_game':
-                    self.game = self.new_game()
-                    self.current_board = self.game.board
-                    self.original_board = copy.deepcopy(self.game.board)
-                    return "New game started."
+                    if not (1 <= row <= 9 and 1 <= col <= 9 and 1 <= value <= 9):
+                        return "Invalid input. Row, column, and value must be between 1 and 9."
                     
-                elif action == 'solve':
+                    row -= 1
+                    col -= 1
                     
-                    return "Sorry, solve functionality is not implemented yet."
+                    if self.original_board[row][col] != 0:
+                        return f"Can't modify position row {row+1}, column {col+1}. This is a fixed cell."
+                        
+                    self.current_board[row][col] = value
+                    return f"Placed {value} at row {row+1}, column {col+1}."
                     
-                elif action == 'hint':
+                elif command.get('command_type') == 'action':
+                    action = command.get('action', '').lower()
                     
-                    return "Sorry, hints are not implemented yet."
-                    
-                elif action == 'read_board':
-                    return self.read_board_state()
-                    
-                elif action == 'rules' or action == 'explain_rules':
-                    return "Sudoku is a logic puzzle where you fill a 9x9 grid with digits 1 through 9. Each row, column, and 3x3 box must contain all digits without repetition."
-                    
+                    if action == 'new_game':
+                        # CORRECTION: Call self.new_game() as a function, not an assignment
+                        # Get difficulty parameter if available, otherwise use medium
+                        difficulty = command.get('difficulty', 'medium')
+                        result = self.new_game(difficulty)
+                        return result
+                        
+                    elif action == 'solve':
+                        return "Sorry, solve functionality is not implemented yet."
+                        
+                    elif action == 'hint':
+                        return "Sorry, hints are not implemented yet."
+                        
+                    elif action == 'read_board':
+                        return self.read_board_state()
+                        
+                    elif action == 'rules' or action == 'explain_rules':
+                        return "Sudoku is a logic puzzle where you fill a 9x9 grid with digits 1 through 9. Each row, column, and 3x3 box must contain all digits without repetition."
+                        
+                    else:
+                        return f"Unknown action: {action}"
+                        
                 else:
-                    return f"Unknown action: {action}"
+                    return "I couldn't understand that command. Please try again."
                     
-            else:
-                return "I couldn't understand that command. Please try again."
-                
         except json.JSONDecodeError:
-            return "Failed to parse command. Please try again."
+                return "Failed to parse command. Please try again."
         except Exception as e:
-            print(f"Error in update_game: {e}")
-            return f"An error occurred: {str(e)}"
+                print(f"Error in update_game: {e}")
+                return f"An error occurred: {str(e)}"
 
     def read_board_state(self):
-        """Generate a verbal description of the current board state"""
         description = "Here's the current board state: "
         
         
@@ -197,7 +209,6 @@ class VoiceSudokuEngine:
         return description
     
     def run_game_loop(self):
-        """Main game loop"""
         self.speak("Welcome to AI Voice Sudoku. Please give a command.")
         
         while True:

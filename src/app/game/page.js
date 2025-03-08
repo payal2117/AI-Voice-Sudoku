@@ -1,56 +1,70 @@
-"use client"
+"use client";
 
-import React, { useState, useEffect } from 'react';
-import { Mic, Loader2, RefreshCw, Volume2, HelpCircle, Settings } from 'lucide-react';
+import React, { useState, useEffect } from "react";
+import {
+  Mic,
+  Loader2,
+  RefreshCw,
+  Volume2,
+  HelpCircle,
+  Settings,
+} from "lucide-react";
 
 const SudokuBoard = () => {
-  const [board, setBoard] = useState(Array(9).fill().map(() => Array(9).fill(0)));
-  const [originalBoard, setOriginalBoard] = useState(Array(9).fill().map(() => Array(9).fill(0)));
+  const [board, setBoard] = useState(
+    Array(9)
+      .fill()
+      .map(() => Array(9).fill(0))
+  );
+  const [originalBoard, setOriginalBoard] = useState(
+    Array(9)
+      .fill()
+      .map(() => Array(9).fill(0))
+  );
   const [isListening, setIsListening] = useState(false);
-  const [message, setMessage] = useState('Welcome to AI Voice Sudoku');
+  const [message, setMessage] = useState("Welcome to AI Voice Sudoku");
   const [difficulty, setDifficulty] = useState(2);
-  const [command, setCommand] = useState('');
+  const [command, setCommand] = useState("");
   const [showHelp, setShowHelp] = useState(false);
 
-  
   useEffect(() => {
     fetchBoard();
   }, []);
 
   const fetchBoard = async () => {
     try {
-      const response = await fetch('http://localhost:5000/api/board');
+      const response = await fetch("http://localhost:5000/api/board");
       const data = await response.json();
-      
+
       setBoard(data.board);
       setOriginalBoard(data.original);
       setDifficulty(data.difficulty);
     } catch (error) {
-      console.error('Error fetching board:', error);
-      setMessage('Error connecting to server');
+      console.error("Error fetching board:", error);
+      setMessage("Error connecting to server");
     }
   };
 
   const startListening = async () => {
     setIsListening(true);
-    setMessage('Listening...');
-    
+    setMessage("Listening...");
+
     try {
-      const response = await fetch('http://localhost:5000/api/listen', {
-        method: 'POST'
+      const response = await fetch("http://localhost:5000/api/listen", {
+        method: "POST",
       });
       const data = await response.json();
-      
-      if (data.status === 'error') {
+
+      if (data.status === "error") {
         setMessage("I couldn't understand you. Please try again.");
-        setCommand('');
+        setCommand("");
       } else {
         setCommand(data.command);
         processCommand(data.command);
       }
     } catch (error) {
-      console.error('Error in voice recognition:', error);
-      setMessage('Error connecting to server');
+      console.error("Error in voice recognition:", error);
+      setMessage("Error connecting to server");
     } finally {
       setIsListening(false);
     }
@@ -58,113 +72,106 @@ const SudokuBoard = () => {
 
   const processCommand = async (commandText) => {
     try {
-      const response = await fetch('http://localhost:5000/api/process', {
-        method: 'POST',
+      const response = await fetch("http://localhost:5000/api/process", {
+        method: "POST",
         headers: {
-          'Content-Type': 'application/json'
+          "Content-Type": "application/json",
         },
-        body: JSON.stringify({ command: commandText })
+        body: JSON.stringify({ command: commandText }),
       });
-      
+
       const data = await response.json();
-      
-      if (data.status === 'exit') {
-        setMessage('Thanks for playing! Refresh the page to start again.');
+
+      if (data.status === "exit") {
+        setMessage("Thanks for playing! Refresh the page to start again.");
       } else {
         setMessage(data.response);
-        
+
         speakResponse(data.response);
-        
+
         if (data.board) {
           setBoard(data.board);
         }
       }
     } catch (error) {
-      console.error('Error processing command:', error);
-      setMessage('Error connecting to server');
+      console.error("Error processing command:", error);
+      setMessage("Error connecting to server");
     }
   };
 
   const speakResponse = async (text) => {
     try {
-      await fetch('http://localhost:5000/api/speak', {
-        method: 'POST',
+      await fetch("http://localhost:5000/api/speak", {
+        method: "POST",
         headers: {
-          'Content-Type': 'application/json'
+          "Content-Type": "application/json",
         },
-        body: JSON.stringify({ text })
+        body: JSON.stringify({ text }),
       });
     } catch (error) {
-      console.error('Error with text-to-speech:', error);
+      console.error("Error with text-to-speech:", error);
     }
   };
 
   const startNewGame = async (newDifficulty) => {
     try {
-      const response = await fetch('http://localhost:5000/api/new_game', {
-        method: 'POST',
+      const response = await fetch("http://localhost:5000/api/new_game", {
+        method: "POST",
         headers: {
-          'Content-Type': 'application/json'
+          "Content-Type": "application/json",
         },
-        body: JSON.stringify({ difficulty: newDifficulty || difficulty })
+        body: JSON.stringify({ difficulty: newDifficulty || difficulty }),
       });
-      
+
       const data = await response.json();
-      
+
       setBoard(data.board);
       setOriginalBoard(data.original);
       setDifficulty(data.difficulty);
       setMessage(`New game started with ${data.difficulty} difficulty`);
-      
+
       speakResponse(`New game started with ${data.difficulty} difficulty`);
     } catch (error) {
-      console.error('Error starting new game:', error);
-      setMessage('Error connecting to server');
+      console.error("Error starting new game:", error);
+      setMessage("Error connecting to server");
     }
   };
-
 
   const getCellColor = (rowIndex, colIndex, value) => {
-
     if (originalBoard[rowIndex][colIndex] !== 0) {
-      return 'bg-gray-200';
+      return "bg-gray-200";
     }
-    
-    
+
     if (value !== 0) {
-      return 'bg-white';
+      return "bg-white";
     }
-    
-    
-    return 'bg-white';
+
+    return "bg-white";
   };
 
-  
   const getCellBorder = (rowIndex, colIndex) => {
-    let borderClasses = 'border border-gray-300';
-    
-    
+    let borderClasses = "border border-gray-300";
+
     if (rowIndex % 3 === 0 && rowIndex !== 0) {
-      borderClasses += ' border-t-2 border-t-gray-800';
+      borderClasses += " border-t-2 border-t-gray-800";
     }
     if (colIndex % 3 === 0 && colIndex !== 0) {
-      borderClasses += ' border-l-2 border-l-gray-800';
+      borderClasses += " border-l-2 border-l-gray-800";
     }
-    
-    
+
     if (rowIndex === 0) {
-      borderClasses += ' border-t-2 border-t-gray-800';
+      borderClasses += " border-t-2 border-t-gray-800";
     }
     if (rowIndex === 8) {
-      borderClasses += ' border-b-2 border-b-gray-800';
+      borderClasses += " border-b-2 border-b-gray-800";
     }
     if (colIndex === 0) {
-      borderClasses += ' border-l-2 border-l-gray-800';
+      borderClasses += " border-l-2 border-l-gray-800";
     }
     if (colIndex === 8) {
-      borderClasses += ' border-r-2 border-r-gray-800';
+      borderClasses += " border-r-2 border-r-gray-800";
     }
-    
+
     return borderClasses;
   };
 
@@ -174,17 +181,21 @@ const SudokuBoard = () => {
         {/* Header */}
         <div className="bg-blue-600 text-white p-4">
           <h1 className="text-2xl font-bold text-center">AI Voice Sudoku</h1>
-          <p className="text-center text-blue-100">Voice-controlled Sudoku for accessibility</p>
+          <p className="text-center text-blue-100">
+            Voice-controlled Sudoku for accessibility
+          </p>
         </div>
-        
+
         {/* Controls Section */}
         <div className="p-4 bg-gray-50 border-b flex flex-wrap gap-4 justify-between items-center">
-          <button 
-            onClick={startListening} 
+          <button
+            onClick={startListening}
             disabled={isListening}
-            className={`flex items-center gap-2 px-4 py-2 rounded-full font-medium ${isListening 
-              ? 'bg-red-100 text-red-700 border border-red-300' 
-              : 'bg-blue-600 text-white hover:bg-blue-700'}`}
+            className={`flex items-center gap-2 px-4 py-2 rounded-full font-medium ${
+              isListening
+                ? "bg-red-100 text-red-700 border border-red-300"
+                : "bg-blue-600 text-white hover:bg-blue-700"
+            }`}
           >
             {isListening ? (
               <>
@@ -198,10 +209,10 @@ const SudokuBoard = () => {
               </>
             )}
           </button>
-          
+
           <div className="flex gap-2">
-            <select 
-              value={difficulty} 
+            <select
+              value={difficulty}
               onChange={(e) => setDifficulty(e.target.value)}
               className="border rounded px-3 py-2 bg-white text-gray-800"
             >
@@ -210,16 +221,16 @@ const SudokuBoard = () => {
               <option value="hard">Hard</option>
               <option value="expert">Expert</option>
             </select>
-            
-            <button 
+
+            <button
               onClick={() => startNewGame(difficulty)}
               className="bg-green-600 text-white px-3 py-2 rounded hover:bg-green-700 flex items-center gap-1"
             >
               <RefreshCw className="h-4 w-4" />
               New Game
             </button>
-            
-            <button 
+
+            <button
               onClick={() => setShowHelp(!showHelp)}
               className="bg-gray-200 text-gray-700 px-3 py-2 rounded hover:bg-gray-300"
             >
@@ -227,13 +238,13 @@ const SudokuBoard = () => {
             </button>
           </div>
         </div>
-        
+
         {/* Message Display */}
         <div className="p-4 bg-blue-50 flex items-center gap-3 border-b">
           <Volume2 className="h-5 w-5 text-blue-600 flex-shrink-0" />
           <p className="text-gray-800">{message}</p>
         </div>
-        
+
         {/* Command Display */}
         {command && (
           <div className="px-4 py-2 bg-gray-100 border-b">
@@ -243,7 +254,7 @@ const SudokuBoard = () => {
             </p>
           </div>
         )}
-        
+
         {/* Help Section - Conditionally displayed */}
         {showHelp && (
           <div className="p-4 bg-yellow-50 border-b">
@@ -276,34 +287,42 @@ const SudokuBoard = () => {
             </div>
           </div>
         )}
-        
+
         {/* Sudoku Board */}
         <div className="p-4 flex justify-center">
           <div className="inline-block bg-white border-2 border-gray-800">
             {board.map((row, rowIndex) => (
               <div key={`row-${rowIndex}`} className="flex">
                 {row.map((cell, colIndex) => (
-                  <div 
-                    key={`cell-${rowIndex}-${colIndex}`} 
+                  <div
+                    key={`cell-${rowIndex}-${colIndex}`}
                     className={`
-                      w-10 h-10 flex items-center justify-center
-                      ${getCellColor(rowIndex, colIndex, cell)}
-                      ${getCellBorder(rowIndex, colIndex)}
-                      ${originalBoard[rowIndex][colIndex] !== 0 ? 'font-bold' : 'text-blue-600'}
-                    `}
+              w-10 h-10 flex items-center justify-center
+              ${getCellColor(rowIndex, colIndex, cell)}
+              ${getCellBorder(rowIndex, colIndex)}
+              ${
+                originalBoard[rowIndex][colIndex] !== 0
+                  ? "font-bold text-blue-800"
+                  : "text-blue-600"
+              }
+            `}
                   >
-                    {cell !== 0 ? cell : ''}
+                    {cell !== 0 ? cell : ""}
                   </div>
                 ))}
               </div>
             ))}
           </div>
         </div>
-        
+
         {/* Footer */}
         <div className="p-4 text-center text-sm text-gray-500 border-t">
-          <p>AI Voice Sudoku - For visually impaired users and language learners</p>
-          <p className="mt-1">Say "explain rules" for instructions on how to play</p>
+          <p>
+            AI Voice Sudoku - For visually impaired users and language learners
+          </p>
+          <p className="mt-1">
+            Say "explain rules" for instructions on how to play
+          </p>
         </div>
       </div>
     </div>
