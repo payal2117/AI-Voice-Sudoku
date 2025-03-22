@@ -5,27 +5,26 @@ import google.generativeai as genai
 from sudoku import Sudoku
 import pathlib
 import os
-from dotenv import load_dotenv
 import threading
 import json
-
-
+import logging
+from dotenv import load_dotenv
 
 root_dir = pathlib.Path(__file__).parent.parent.parent
 load_dotenv(os.path.join(root_dir, '.env.local'))
-GEMINI_API_KEY = os.getenv('GEMINI_API_KEY')
+GEMINI_API_KEY = "AIzaSyDqqQhZZt4PkstxS_t7noqcwxUZVOV2gKc"
 
 genai.configure(api_key=os.getenv(GEMINI_API_KEY))
 
+logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
+
 class VoiceSudokuEngine:
     def __init__(self):
+        logging.info("Initializing VoiceSudokuEngine...")
         
         self.recognizer = sr.Recognizer()
-        
-        
-        # self.speaker = pyttsx3.init()
-        # self.is_speaking = False
-        
+        self.speaker = pyttsx3.init()
+        self.speaker_lock = threading.Lock() 
         
         self.game = Sudoku(3)  
         self.current_board = self.game.board
@@ -40,7 +39,6 @@ class VoiceSudokuEngine:
             "response_mime_type": "text/plain",
         }
         
-        
         self.model = genai.GenerativeModel(
             model_name="gemini-1.5-flash",
             generation_config=generation_config,
@@ -49,6 +47,7 @@ class VoiceSudokuEngine:
         self.chat_session = self.model.start_chat(history=[])
     
     def listen_command(self):
+        logging.info("Listening for command...")
         try:
             with sr.Microphone() as source:
                 print("Listening...")
@@ -81,119 +80,123 @@ class VoiceSudokuEngine:
         or {{"command_type": "action", "action": "ACTION_NAME"}}
         """
         
-        response = self.model.generate_content(prompt)
-        return response.text
-
+        try:
+            response = self.model.generate_content(prompt)
+            return response.text
+        except Exception as e:
+            print(f"Error processing command with Gemini API: {e}")
+            return json.dumps({"command_type": "error", "message": "Failed to process command."})
+    
     def speak(self, text):
-        """Convert text to speech using a new engine instance each time"""
+        logging.info(f"Speaking: {text}")
+        """Convert text to speech"""
         print(f"Speaking: {text}")
-        
-        # Create a separate thread for text-to-speech with a new engine
-        def speak_worker():
-            try:
-                # Create a fresh engine for each speech request
-                temp_speaker = pyttsx3.init()
-                temp_speaker.say(text)
-                temp_speaker.runAndWait()
-                # Explicitly delete the engine after use
-                del temp_speaker
-                print("Speech completed")
-            except Exception as e:
-                print(f"Error in speech engine: {e}")
-        
-        # Start speech in a separate thread
-        speech_thread = threading.Thread(target=speak_worker)
-        speech_thread.daemon = True
-        speech_thread.start()
-        
-        # Return immediately
-        return "Speaking in background"
+        with self.speaker_lock: 
+            self.speaker.say(text)
+            self.speaker.runAndWait()
     
     def new_game(self, difficulty='medium'):
         """Create a new Sudoku game with specified difficulty"""
         try:
-            # Convert string difficulty to numeric value if needed
             difficulty_level = 2  # Default medium
             if difficulty == 'easy':
                 difficulty_level = 1
             elif difficulty == 'hard':
                 difficulty_level = 3
-                
-            # Create a new Sudoku game with the specified difficulty
-            self.game = Sudoku(3, difficulty_level)  # 3x3 grid with specified difficulty
+            elif difficulty == 'expert':
+                difficulty_level = 4
+            
+            logging.info(f"Starting new game with difficulty: {difficulty} (level: {difficulty_level})")
+            
+            # Initialize a 9x9 Sudoku board
+            self.game = Sudoku(3).difficulty(difficulty_level)  # 3x3 grid, but internally 9x9
             self.current_board = self.game.board
             self.original_board = copy.deepcopy(self.game.board)
             
-            # Return success message
-            return "New game started with difficulty: " + difficulty
+            # Log the generated board
+            logging.info(f"Generated Board: {self.current_board}")
+            
+            # Ensure the board is 9x9
+            if len(self.current_board) != 9 or any(len(row) != 9 for row in self.current_board):
+                raise ValueError("Invalid board dimensions")
+            
+            # Announce the new game with difficulty
+            self.speak(f"New game started with {difficulty} difficulty.")
+            return f"New game started with {difficulty} difficulty."
         except Exception as e:
-            print(f"Error creating new game: {e}")
-            return f"Failed to create new game: {str(e)}"
+            logging.error(f"Error in new_game: {e}")
+            return f"Failed to create new game: {str(e)}"  
         
-    def update_game(self, command_data):
-        try:
-                command = json.loads(command_data)
-                
-                if command.get('command_type') == 'placement':
-                    # Your existing placement code is fine - no changes needed
-                    row = command.get('row')
-                    col = command.get('column')
-                    value = command.get('value')
-                    
-                    if not (1 <= row <= 9 and 1 <= col <= 9 and 1 <= value <= 9):
-                        return "Invalid input. Row, column, and value must be between 1 and 9."
-                    
-                    row -= 1
-                    col -= 1
-                    
-                    if self.original_board[row][col] != 0:
-                        return f"Can't modify position row {row+1}, column {col+1}. This is a fixed cell."
-                        
-                    self.current_board[row][col] = value
-                    return f"Placed {value} at row {row+1}, column {col+1}."
-                    
-                elif command.get('command_type') == 'action':
-                    action = command.get('action', '').lower()
-                    
-                    if action == 'new_game':
-                        # CORRECTION: Call self.new_game() as a function, not an assignment
-                        # Get difficulty parameter if available, otherwise use medium
-                        difficulty = command.get('difficulty', 'medium')
-                        result = self.new_game(difficulty)
-                        return result
-                        
-                    elif action == 'solve':
-                        return "Sorry, solve functionality is not implemented yet."
-                        
-                    elif action == 'hint':
-                        return "Sorry, hints are not implemented yet."
-                        
-                    elif action == 'read_board':
-                        return self.read_board_state()
-                        
-                    elif action == 'rules' or action == 'explain_rules':
-                        return "Sudoku is a logic puzzle where you fill a 9x9 grid with digits 1 through 9. Each row, column, and 3x3 box must contain all digits without repetition."
-                        
-                    else:
-                        return f"Unknown action: {action}"
-                        
-                else:
-                    return "I couldn't understand that command. Please try again."
-                    
-        except json.JSONDecodeError:
-                return "Failed to parse command. Please try again."
-        except Exception as e:
-                print(f"Error in update_game: {e}")
-                return f"An error occurred: {str(e)}"
+    def is_valid_move(self, row, col, value):
+        """Check if placing a value at (row, col) is valid"""
+        # Check row
+        if value in self.current_board[row]:
+            return False
+        
+        # Check column
+        if value in [self.current_board[i][col] for i in range(9)]:
+            return False
+        
+        # Check 3x3 box
+        box_row, box_col = row // 3 * 3, col // 3 * 3
+        for i in range(box_row, box_row + 3):
+            for j in range(box_col, box_col + 3):
+                if self.current_board[i][j] == value:
+                    return False
+        
+        return True
 
-    def read_board_state(self):
-        description = "Here's the current board state: "
+    def update_game(self, command_data):
+        """Update the game state based on processed command"""
+        try:
+            command = json.loads(command_data)
+            
+            if command.get('command_type') == 'placement':
+                row = command.get('row')
+                col = command.get('column')
+                value = command.get('value')
+                
+                if not (1 <= row <= 9 and 1 <= col <= 9 and 1 <= value <= 9):
+                    return "Invalid input. Row, column, and value must be between 1 and 9."
+                
+                row -= 1
+                col -= 1
+                
+                if self.original_board[row][col] != 0:
+                    return f"Can't modify position row {row+1}, column {col+1}. This is a fixed cell."
+                
+                if not self.is_valid_move(row, col, value):
+                    return f"Invalid move. {value} cannot be placed at row {row+1}, column {col+1}."
+                
+                self.current_board[row][col] = value
+                return f"Placed {value} at row {row+1}, column {col+1}."
+            
+            elif command.get('command_type') == 'action':
+                action = command.get('action')
+                if action == 'new game':
+                    return self.new_game()
+                elif action == 'solve':
+                    return "Solving the board is not implemented yet."
+                elif action == 'hint':
+                    return "Hint functionality is not implemented yet."
+                elif action == 'read board':
+                    return self.read_board_state()
+                else:
+                    return f"Unknown action: {action}"
+            
+            else:
+                return "Invalid command type."
+        except Exception as e:
+            print(f"Error in update_game: {e}")
+            return f"An error occurred: {str(e)}"
         
+    def read_board_state(self):
+        """Generate a verbal description of the current board state"""
+        description = "Here's the current board state: "
         
         for row in range(9):
             description += f"Row {row + 1}: "
             row_values = []
-            
             
             for col in range(9):
                 value = self.current_board[row][col]
@@ -209,11 +212,14 @@ class VoiceSudokuEngine:
         return description
     
     def run_game_loop(self):
+        """Main game loop"""
         self.speak("Welcome to AI Voice Sudoku. Please give a command.")
+        
+        exit_commands = ["exit game", "quit", "exit", "stop"]
         
         while True:
             command = self.listen_command()
-            if command.lower() == "exit game":
+            if command.lower() in exit_commands:
                 self.speak("Thank you for playing AI Voice Sudoku. Goodbye!")
                 break
                 
