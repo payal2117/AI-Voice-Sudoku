@@ -27,6 +27,26 @@ const resolvers = {
   Mutation: {
     createPlayer: async (_, { email, password, username }) => {
       try {
+        const existingEmail = await Player.findOne({ 
+          where: { 
+            email: email 
+          } 
+        });
+    
+        const existingUsername = await Player.findOne({
+          where: {
+            userName: username
+          }
+        });
+        
+        if (existingEmail) {
+          return { error: "Email already registered" };
+        }
+        
+        if (existingUsername) {
+          return { error: "Username already taken" };
+        }
+        
         return await Player.create({ email, password, userName: username });
       } catch (error) {
         console.error('Error creating player:', error);
