@@ -1,21 +1,24 @@
 const typeDefs = `#graphql
   type Player {
     id: Int
-    firstName: String
-    lastName: String
-    userName: String
-    createdAt: String
-    updatedAt: String
+    email: String!
+    password: String! 
+    userName: String!
+  }
+
+  input GetPlayer { 
+    email: String! 
+    password: String!
   }
 
   type Query {
     players: [Player]
-    player(id: Int!): Player
+    player(player: GetPlayer!): Player
   }
 
   type Mutation {
-    createPlayer(firstName: String!, lastName: String!, userName: String!): Player
-    updatePlayer(id: Int!, firstName: String, lastName: String, userName: String): Player
+    createPlayer(email: String!, password: String!, username: String!): Player
+    updatePlayer(id: Int!, email: String, password: String, username: String): Player
     deletePlayer(id: Int!): Boolean
   }
 `;

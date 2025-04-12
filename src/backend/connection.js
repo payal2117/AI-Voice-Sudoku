@@ -1,22 +1,28 @@
 import { Sequelize } from 'sequelize';
 import pg from 'pg'
 
-
-const sequelize = new Sequelize(`postgres://${process.env.DATABASE_USER}:${process.env.DATABASE_PASSWORD}@${process.env.DATABASE_HOST}/${process.env.DATABASE_NAME}?sslmode=require`, {
+const sequelize = new Sequelize(process.env.DATABASE_URI, {
   dialect: 'postgres',
   dialectModule: pg,
-  ssl: 'require',
+  dialectOptions: {
+    ssl: {
+      require: true,
+      rejectUnauthorized: false 
+    }
+  },
+  logging: console.log
 }) 
 
-
-const buildConnection = async () => { 
+// Test the connection
+async function testConnection() {
   try {
     await sequelize.authenticate();
-    console.log('Connection has been established successfully.');
+    console.log('Database connection established successfully.');
   } catch (error) {
     console.error('Unable to connect to the database:', error);
   }
 }
 
+testConnection();
 
-export default sequelize; 
+export default sequelize;

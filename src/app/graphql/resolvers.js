@@ -10,34 +10,39 @@ const resolvers = {
         throw new Error('Failed to fetch players');
       }
     },
-    player: async (_, { id }) => {
+    player: async (_, { player }) => { 
       try {
-        return await Player.findByPk(id);
+        return await Player.findOne({
+          where: {
+            email: player.email, 
+            password: player.password
+          }
+        });  
       } catch (error) {
-        console.error(`Error fetching player with id ${id}:`, error);
-        throw new Error(`Failed to fetch player with id ${id}`);
+        console.error(`Error fetching player:`, error);
+        throw new Error(`Failed to fetch player`);
       }
     },
   },
   Mutation: {
-    createPlayer: async (_, { firstName, lastName, userName }) => {
+    createPlayer: async (_, { email, password, username }) => {
       try {
-        return await Player.create({ firstName, lastName, userName });
+        return await Player.create({ email, password, userName: username });
       } catch (error) {
         console.error('Error creating player:', error);
         throw new Error('Failed to create player');
       }
     },
-    updatePlayer: async (_, { id, firstName, lastName, userName }) => {
+    updatePlayer: async (_, { id, email, password, username }) => {
       try {
         const player = await Player.findByPk(id);
         if (!player) {
           throw new Error(`Player with id ${id} not found`);
         }
         
-        if (firstName) player.firstName = firstName;
-        if (lastName) player.lastName = lastName;
-        if (userName) player.userName = userName;
+        if (email) player.email = email;
+        if (password) player.password = password;
+        if (username) player.userName = username;
         
         await player.save();
         return player;

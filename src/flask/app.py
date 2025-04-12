@@ -17,7 +17,7 @@ app.add_middleware(
 
 engine = VoiceSudokuEngine()
 
-# Pydantic models for request validation
+
 class ProcessRequest(BaseModel):
     command: str = ""
 

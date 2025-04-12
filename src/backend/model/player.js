@@ -5,16 +5,16 @@ const Player = sequelize.define(
   'Player',
   {
     id: { 
-      type: DataTypes.NUMBER, 
+      type: DataTypes.INTEGER, 
       autoIncrement: true, 
       primaryKey: true, 
       unique: true
     }, 
-    firstName: {
+    email: {
       type: DataTypes.STRING,
       allowNull: false,
     },
-    lastName: {
+    password: {
       type: DataTypes.STRING,
       allowNull: false,
     },
