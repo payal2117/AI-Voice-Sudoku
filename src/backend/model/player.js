@@ -22,6 +22,11 @@ const Player = sequelize.define(
       type: DataTypes.STRING, 
       allowNull: false, 
       unique: true
+    },
+    points: {
+      type: DataTypes.INTEGER,
+      allowNull: false,
+      defaultValue: 0
     }
   },
 );

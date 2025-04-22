@@ -12,12 +12,10 @@ const SudokuBoard = () => {
   const [command, setCommand] = useState("");
   const [showHelp, setShowHelp] = useState(false);
 
-  // Fetch board data on component mount
   useEffect(() => {
     fetchBoard();
   }, []);
 
-  // Fetch board data from the API
   const fetchBoard = async () => {
     try {
       const response = await fetch("http://localhost:5000/api/board");
@@ -61,7 +59,6 @@ const SudokuBoard = () => {
     }
   };
 
-  // Process the recognized command
   const processCommand = async (commandText) => {
     try {
       const response = await fetch("http://localhost:5000/api/process", {
@@ -72,23 +69,67 @@ const SudokuBoard = () => {
         body: JSON.stringify({ command: commandText }),
       });
       const data = await response.json();
+      
+      // Parse the processed command to check what type it is
+      if (data.processed) {
+        try {
+          const parsedCommand = JSON.parse(data.processed);
+          console.log("Parsed command:", parsedCommand);
+          
+          if (parsedCommand.command_type === 'difficulty') {
+            const newDifficulty = parsedCommand.difficulty.toLowerCase();
+            console.log(`Changing difficulty to ${newDifficulty}`);
+            
+            // Update local state
+            setDifficulty(newDifficulty);
+            setMessage(`Difficulty changed to ${newDifficulty}. Say "new game" to start with this difficulty.`);
+            
+            // Notify backend about difficulty change
+            await fetch("http://localhost:5000/api/change_difficulty", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({ difficulty: newDifficulty }),
+            });
+            
+            // Speak the confirmation
+            speakResponse(`Difficulty changed to ${newDifficulty}. Say "new game" to start with this difficulty.`);
+            return;
+          }
+          else if (parsedCommand.command_type === 'action' && parsedCommand.action === 'new game') {
+            console.log("Starting new game with current difficulty:", difficulty);
+            
+            // Explicitly call startNewGame with the current difficulty
+            await startNewGame(difficulty);
+            
+            // Update the message
+            setMessage(`New game started with ${difficulty} difficulty`);
+            return;
+          }
+        } catch (parseError) {
+          console.error("Error parsing processed command:", parseError);
+        }
+      }
 
+      // Default response processing
       if (data.status === "exit") {
         setMessage("Thanks for playing! Refresh the page to start again.");
       } else {
-        setMessage(data.response);
-        speakResponse(data.response);
-        if (data.board) {
-          setBoard(data.board);
+        setMessage(data.response || "Command processed");
+        if (data.response) {
+          speakResponse(data.response);
         }
+        
+        // Refresh the board after any commands that might change it
+        await fetchBoard();
       }
     } catch (error) {
       console.error("Error processing command:", error);
       setMessage("Error connecting to server");
     }
   };
-
-  // Convert text to speech
+  
   const speakResponse = async (text) => {
     try {
       await fetch("http://localhost:5000/api/speak", {
@@ -100,6 +141,47 @@ const SudokuBoard = () => {
       });
     } catch (error) {
       console.error("Error with text-to-speech:", error);
+    }
+  };
+
+  // Check if the sudoku board is filled completely
+  const isBoardComplete = () => {
+    return board.every(row => row.every(cell => cell !== 0));
+  };
+
+  const submitSolution = async () => {
+    // First check if the board is completely filled
+    if (!isBoardComplete()) {
+      setMessage("Please complete the board before submitting!");
+      speakResponse("Please complete the board before submitting!");
+      return;
+    }
+    
+    try {
+      setMessage("Checking your solution...");
+      const response = await fetch("http://localhost:5000/api/submit_board", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          board: board,
+          difficulty: difficulty
+        }),
+      });
+      
+      const data = await response.json();
+      
+      if (data.correct) {
+        setMessage(`Congratulations! Your solution is correct. You earned ${data.points} points!`);
+        speakResponse(`Congratulations! Your solution is correct. You earned ${data.points} points!`);
+      } else {
+        setMessage("Sorry, your solution contains errors. Keep trying!");
+        speakResponse("Sorry, your solution contains errors. Keep trying!");
+      }
+    } catch (error) {
+      console.error("Error submitting board:", error);
+      setMessage("Error connecting to server");
     }
   };
 
@@ -184,7 +266,20 @@ const SudokuBoard = () => {
       <div className="bg-white rounded-lg shadow-xl overflow-hidden">
         {/* Header */}
         <div className="bg-blue-600 text-white p-4">
-          <h1 className="text-2xl font-bold text-center">AI Voice Sudoku</h1>
+          <div className="flex justify-between items-center">
+            <h1 className="text-2xl font-bold">AI Voice Sudoku</h1>
+            <button 
+              onClick={() => window.location.href = '/leaderboard'} 
+              className="bg-yellow-400 text-blue-800 px-3 py-2 rounded hover:bg-yellow-300 font-medium flex items-center gap-1"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M8 18L12 13L16 18"></path>
+                <path d="M12 2L12 13"></path>
+                <rect width="18" height="3" x="3" y="21" rx="1"></rect>
+              </svg>
+              Leaderboard
+            </button>
+          </div>
           <p className="text-center text-blue-100">Voice-controlled Sudoku for accessibility</p>
         </div>
 
@@ -215,7 +310,11 @@ const SudokuBoard = () => {
           <div className="flex gap-2">
             <select
               value={difficulty}
-              onChange={(e) => setDifficulty(e.target.value)}
+              onChange={(e) => {
+                const newDifficulty = e.target.value;
+                setDifficulty(newDifficulty);
+                startNewGame(newDifficulty);
+              }}
               className="border rounded px-3 py-2 bg-white text-gray-800"
             >
               <option value="easy">Easy</option>
@@ -230,6 +329,13 @@ const SudokuBoard = () => {
             >
               <RefreshCw className="h-4 w-4" />
               New Game
+            </button>
+
+            <button
+              onClick={submitSolution}
+              className="bg-blue-600 text-white px-3 py-2 rounded hover:bg-blue-700"
+            >
+              Submit Solution
             </button>
 
             <button
@@ -260,31 +366,31 @@ const SudokuBoard = () => {
         {/* Help Section */}
         {showHelp && (
           <div className="p-4 bg-yellow-50 border-b">
-            <h3 className="font-medium text-gray-800 mb-2">Voice Commands:</h3>
+            <h3 className="font-medium text-black mb-2">Voice Commands:</h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-2 text-sm">
               <div className="flex items-center gap-2">
                 <span className="w-2 h-2 bg-blue-500 rounded-full"></span>
-                <span>"Place 5 in row 3 column 7"</span>
+                <span className="text-black px-2 py-1 rounded text-opacity-100 bg-opacity-100">"Place 5 in row 3 column 7"</span>
               </div>
               <div className="flex items-center gap-2">
                 <span className="w-2 h-2 bg-blue-500 rounded-full"></span>
-                <span>"Give me a hint"</span>
+                <span className="text-black px-2 py-1 rounded text-opacity-100 bg-opacity-100">"Give me a hint"</span>
               </div>
               <div className="flex items-center gap-2">
                 <span className="w-2 h-2 bg-blue-500 rounded-full"></span>
-                <span>"Read the board"</span>
+                <span className="text-black px-2 py-1 rounded text-opacity-100 bg-opacity-100">"Read the board"</span>
               </div>
               <div className="flex items-center gap-2">
                 <span className="w-2 h-2 bg-blue-500 rounded-full"></span>
-                <span>"Start a new game"</span>
+                <span className="text-black px-2 py-1 rounded text-opacity-100 bg-opacity-100">"Start a new game"</span>
               </div>
               <div className="flex items-center gap-2">
                 <span className="w-2 h-2 bg-blue-500 rounded-full"></span>
-                <span>"Change difficulty to hard"</span>
+                <span className="text-black px-2 py-1 rounded text-opacity-100 bg-opacity-100">"Change difficulty to hard"</span>
               </div>
               <div className="flex items-center gap-2">
                 <span className="w-2 h-2 bg-blue-500 rounded-full"></span>
-                <span>"Explain the rules"</span>
+                <span className="text-black px-2 py-1 rounded text-opacity-100 bg-opacity-100">"Explain the rules"</span>
               </div>
             </div>
           </div>

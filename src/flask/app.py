@@ -34,22 +34,16 @@ def speak():
 def get_board():
     try:
         current_board = engine.current_board
-        original_board = copy.deepcopy(current_board)
+        original_board = copy.deepcopy(engine.original_board)
         
         # Ensure the board is 9x9
         if len(current_board) != 9 or any(len(row) != 9 for row in current_board):
             return jsonify({"error": "Invalid board dimensions"}), 500
         
-        # Modify the original board as needed
-        for i in range(9):
-            for j in range(9):
-                if original_board[i][j] != 0 and (i + j) % 3 == 0:
-                    original_board[i][j] = 0
-        
         return jsonify({
             "board": current_board,
             "original": original_board,
-            "difficulty": "medium"
+            "difficulty": engine.current_difficulty
         })
     except Exception as e:
         return jsonify({"error": str(e)}), 500
@@ -83,5 +77,102 @@ def new_game():
         logging.error(f"Error in new_game: {e}")
         return jsonify({"error": str(e)}), 500
        
+@app.route('/api/submit_board', methods=['POST'])
+def submit_board():
+    data = request.get_json()
+    submitted_board = data.get('board')
+    difficulty = data.get('difficulty', 'medium')
+    
+    try:
+        # Check if the board is valid
+        if not submitted_board or len(submitted_board) != 9 or any(len(row) != 9 for row in submitted_board):
+            return jsonify({"error": "Invalid board dimensions", "correct": False}), 400
+            
+        # Check if the solution is correct
+        is_correct = check_board_solution(submitted_board)
+        
+        if is_correct:
+            # Calculate points based on difficulty
+            points = calculate_points(difficulty)
+            
+            # In a real-world scenario, you would save these points to a database
+            # For now, we'll just return them
+            logging.info(f"User completed {difficulty} sudoku and earned {points} points")
+            
+            return jsonify({
+                "correct": True,
+                "points": points,
+                "message": f"Congratulations! You earned {points} points!"
+            })
+        else:
+            return jsonify({
+                "correct": False,
+                "message": "Your solution contains errors."
+            })
+            
+    except Exception as e:
+        logging.error(f"Error in submit_board: {e}")
+        return jsonify({"error": str(e), "correct": False}), 500
+       
+@app.route('/api/change_difficulty', methods=['POST'])
+def change_difficulty():
+    data = request.get_json()
+    difficulty = data.get('difficulty', 'medium')
+    
+    try:
+        # Validate the difficulty level
+        if difficulty not in ['easy', 'medium', 'hard', 'expert']:
+            return jsonify({"error": "Invalid difficulty level"}), 400
+        
+        # Update the engine's current difficulty
+        engine.current_difficulty = difficulty
+        logging.info(f"Difficulty changed to {difficulty}")
+            
+        # Return success response with the new difficulty
+        return jsonify({
+            "status": "success",
+            "difficulty": difficulty,
+            "message": f"Difficulty set to {difficulty}"
+        })
+    except Exception as e:
+        logging.error(f"Error changing difficulty: {e}")
+        return jsonify({"error": str(e)}), 500
+
+def check_board_solution(board):
+    """Check if the Sudoku board solution is correct"""
+    # Check rows
+    for row in board:
+        if sorted(row) != list(range(1, 10)):
+            return False
+            
+    # Check columns
+    for col in range(9):
+        column = [board[row][col] for row in range(9)]
+        if sorted(column) != list(range(1, 10)):
+            return False
+            
+    # Check 3x3 boxes
+    for box_row in range(0, 9, 3):
+        for box_col in range(0, 9, 3):
+            # Get all numbers in the 3x3 box
+            box = []
+            for r in range(box_row, box_row + 3):
+                for c in range(box_col, box_col + 3):
+                    box.append(board[r][c])
+            if sorted(box) != list(range(1, 10)):
+                return False
+                
+    return True
+    
+def calculate_points(difficulty):
+    """Calculate points based on difficulty level"""
+    points_map = {
+        "easy": 100,
+        "medium": 200,
+        "hard": 300,
+        "expert": 500
+    }
+    return points_map.get(difficulty, 100)  # Default to 100 if difficulty not found
+
 if __name__ == "__main__":
     app.run(debug=True, port=5000)

@@ -85,6 +85,40 @@ const resolvers = {
         throw new Error(`Failed to delete player with id ${id}`);
       }
     },
+    addPoints: async (_, { id, difficulty }) => {
+      try {
+        const player = await Player.findByPk(id);
+        if (!player) {
+          throw new Error(`Player with id ${id} not found`);
+        }
+        
+        const pointsToAdd = difficulty * 10;
+        
+        player.points = (player.points || 0) + pointsToAdd;
+        
+        await player.save();
+        return player;
+      } catch (error) {
+        console.error(`Error adding points to player with id ${id}:`, error);
+        throw new Error(`Failed to add points to player with id ${id}`);
+      }
+    },
+    resetPoints: async (_, { id }) => {
+      try {
+        const player = await Player.findByPk(id);
+        if (!player) {
+          throw new Error(`Player with id ${id} not found`);
+        }
+        
+        player.points = 0;
+        
+        await player.save();
+        return player;
+      } catch (error) {
+        console.error(`Error resetting points for player with id ${id}:`, error);
+        throw new Error(`Failed to reset points for player with id ${id}`);
+      }
+    },
   },
 };
 

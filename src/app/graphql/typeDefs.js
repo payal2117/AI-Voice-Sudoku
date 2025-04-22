@@ -4,6 +4,7 @@ const typeDefs = `#graphql
     email: String!
     password: String! 
     userName: String!
+    points: Int
   }
 
   input GetPlayer { 
@@ -20,6 +21,8 @@ const typeDefs = `#graphql
     createPlayer(email: String!, password: String!, username: String!): Player
     updatePlayer(id: Int!, email: String, password: String, username: String): Player
     deletePlayer(id: Int!): Boolean
+    addPoints(id: Int!, difficulty: Int!): Player
+    resetPoints(id: Int!): Player
   }
 `;
 
