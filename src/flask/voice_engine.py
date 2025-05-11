@@ -14,6 +14,7 @@ from dotenv import load_dotenv
 root_dir = pathlib.Path(__file__).parent.parent.parent
 load_dotenv(os.path.join(root_dir, '.env.local'))
 GEMINI_API_KEY = "AIzaSyDqqQhZZt4PkstxS_t7noqcwxUZVOV2gKc"
+genai.configure(api_key=os.getenv('GEMINI_API_KEY'))
 
 genai.configure(api_key=os.getenv(GEMINI_API_KEY))
 
@@ -109,82 +110,153 @@ class VoiceSudokuEngine:
         try:
             with sr.Microphone() as source:
                 print("Listening...")
-                self.recognizer.adjust_for_ambient_noise(source)
-                audio = self.recognizer.listen(source)
+                self.recognizer.adjust_for_ambient_noise(source, duration=1)
+                audio = self.recognizer.listen(source, timeout=8, phrase_time_limit=10)
                 
                 print("Processing speech...")
                 text = self.recognizer.recognize_google(audio)
                 print(f"Recognized: {text}")
                 return text
+        except sr.WaitTimeoutError:
+            return "No speech detected. Please try again."
         except sr.UnknownValueError:
             return "Sorry, I didn't understand that."
-        except sr.RequestError:
-            return "Speech service is unavailable."
-    
+        except sr.RequestError as e:
+            return f"Could not request results from Google Speech Recognition service; {e}"
+        except Exception as e:
+            logging.error(f"Error in listen_command: {e}")
+            return f"An error occurred: {str(e)}"
+        
+        
     def process_command(self, command):
-        """Process the voice command using Gemini API"""
+        """Process a voice command using the AI model"""
         prompt = f"""
-        I'm playing a voice-controlled Sudoku game. Parse this command for a Sudoku game: 
+        I'm playing a voice-controlled Sudoku game. Parse this command: 
         "{command}"
         
-        If it's a cell placement command, extract:
-        1. Row number (1-9)
-        2. Column number (1-9)
-        3. Value to place (1-9)
+        Possible command types:
+        1. Authentication:
+        - "login as [username]"
+        - "register as [username]"
+        - "logout"
         
-        If it's a difficulty change command like 'change difficulty to easy', 'set difficulty to hard', etc., extract the difficulty.
-        Valid difficulties are: easy, medium, hard, expert.
+        2. Game commands:
+        - Cell placement: "place [value] in row [x] column [y]"
+        - Navigation: "go to [leaderboard/game/home]"
+        - Game control: "new game", "solve", "hint", "check solution", "submit solution"
+        - Difficulty: "change difficulty to [easy/medium/hard/expert]"
+        - Help: "read board", "explain rules", "what can i say"
         
-        If it's another command like 'new game', 'solve', 'hint', 'check solution', or 'read board', identify that.
+        3. Leaderboard:
+        - "show leaderboard"
+        - "my rank"
+        - "top players"
         
-        Return JSON format:
-        - For placement: {{"command_type": "placement", "row": X, "column": Y, "value": Z}}
-        - For difficulty change: {{"command_type": "difficulty", "difficulty": "LEVEL"}}
-        - For other actions: {{"command_type": "action", "action": "ACTION_NAME"}}
-          Valid action names: "new game", "solve", "hint", "read board", "check solution", "explain rules"
+        4. Points and Status:
+        - "what are my points"
+        - "how am i doing"
+        - "what's my score"
+        
+        5. Read commands:
+        - "read row [1-9]"
+        - "read column [1-9]"
+        - "read cell row [1-9] column [1-9]"
+        - "read board"
+        
+        6. Confirmation:
+        - If the user says "yes", return:
+            "command_type": "confirmation",
+            "confirmation": "yes"
+        
+
+        - If the user says "no", return:
+            "command_type": "confirmation",
+            "confirmation": "no"
+        
+        Return JSON with these possible fields:
+        - command_type: "auth", "game", "navigation", "leaderboard", "help", "points", "read"
+        - action: specific action being requested
+        - target: for read commands ("row", "column", "cell", "board")
+        - index: for row/column read commands (1-9)
+        - row: for cell read commands (1-9)
+        - column: for cell read commands (1-9)
+        - parameters: any relevant parameters (row, column, value, etc.)
+        - username: for auth commands
+        - destination: for navigation
+        - request: for information requests ("points", "condition", etc.)
         """
         
         try:
             response = self.model.generate_content(prompt)
             processed_text = response.text.strip()
             
-            # Log the processed command
-            logging.info(f"Command: '{command}', Processed: {processed_text}")
+            if processed_text.startswith('```json') and processed_text.endswith('```'):
+                processed_text = processed_text[7:-3].strip() 
+            elif processed_text.startswith('```') and processed_text.endswith('```'):
+                processed_text = processed_text[3:-3].strip() 
             
-            # Validate that the response is valid JSON
             try:
                 parsed_json = json.loads(processed_text)
                 
-                # Handle common variants of action commands
-                if parsed_json.get('command_type') == 'action':
-                    action = parsed_json.get('action', '').lower()
+                # Handle read commands
+                if parsed_json.get('command_type') == 'read':
+                    if parsed_json.get('target') == 'row' and parsed_json.get('index'):
+                        row_index = int(parsed_json['index'])
+                        if 1 <= row_index <= 9:
+                            return json.dumps({
+                                "command_type": "read",
+                                "target": "row",
+                                "index": row_index,
+                                "message": self.read_row(row_index)
+                            })
                     
-                    # Map similar commands to standard ones
-                    if any(term in action for term in ['hint', 'help', 'clue']):
-                        parsed_json['action'] = 'hint'
-                    elif any(term in action for term in ['solve', 'solution', 'complete']):
-                        parsed_json['action'] = 'solve'
-                    elif any(term in action for term in ['new', 'start', 'begin']):
-                        parsed_json['action'] = 'new game'
-                    elif any(term in action for term in ['read', 'tell', 'describe']):
-                        parsed_json['action'] = 'read board'
-                    elif any(term in action for term in ['check', 'verify', 'validate']):
-                        parsed_json['action'] = 'check solution'
-                    elif any(term in action for term in ['explain', 'rules', 'how to']):
-                        parsed_json['action'] = 'explain rules'
-                        
-                    # Convert back to string
-                    processed_text = json.dumps(parsed_json)
+                    elif parsed_json.get('target') == 'column' and parsed_json.get('index'):
+                        col_index = int(parsed_json['index'])
+                        if 1 <= col_index <= 9:
+                            return json.dumps({
+                                "command_type": "read",
+                                "target": "column",
+                                "index": col_index,
+                                "message": self.read_column(col_index)
+                            })
                     
-            except json.JSONDecodeError:
-                logging.error(f"Invalid JSON returned from Gemini API: {processed_text}")
-                processed_text = json.dumps({"command_type": "error", "message": "Failed to parse command"})
+                    elif parsed_json.get('target') == 'cell' and parsed_json.get('row') and parsed_json.get('column'):
+                        row = int(parsed_json['row'])
+                        col = int(parsed_json['column'])
+                        if 1 <= row <= 9 and 1 <= col <= 9:
+                            return json.dumps({
+                                "command_type": "read",
+                                "target": "cell",
+                                "row": row,
+                                "column": col,
+                                "message": self.read_cell(row, col)
+                            })
+                    
+                    elif parsed_json.get('target') == 'board':
+                        return json.dumps({
+                                "command_type": "read",
+                                "target": "board",
+                                "message": self.read_board_state()
+                            })
                 
-            return processed_text
+                return processed_text
+                
+            except json.JSONDecodeError as e:
+                logging.error(f"Invalid JSON returned from AI: {processed_text}. Error: {e}")
+                return json.dumps({
+                    "command_type": "error",
+                    "message": "Failed to parse command",
+                    "raw_response": processed_text
+                })
+                
         except Exception as e:
-            logging.error(f"Error processing command with Gemini API: {e}")
-            return json.dumps({"command_type": "error", "message": "Failed to process command."})
-    
+            logging.error(f"Error processing command with AI: {e}")
+            return json.dumps({
+                "command_type": "error",
+                "message": "Failed to process command",
+                "error": str(e)
+            })
+         
     def speak(self, text):
         """Convert text to speech using a fresh engine instance for each request"""
         logging.info(f"Speaking: {text}")
@@ -267,57 +339,203 @@ class VoiceSudokuEngine:
         try:
             command = json.loads(command_data)
             
-            if command.get('command_type') == 'placement':
-                row = command.get('row')
-                col = command.get('column')
-                value = command.get('value')
+            # Read commands
+            if command.get('command_type') == 'read':
+                target = command.get('target')
                 
-                if not (1 <= row <= 9 and 1 <= col <= 9 and 1 <= value <= 9):
-                    return "Invalid input. Row, column, and value must be between 1 and 9."
-                
-                row -= 1
-                col -= 1
-                
-                if self.original_board[row][col] != 0:
-                    return f"Can't modify position row {row+1}, column {col+1}. This is a fixed cell."
-                
-                if not self.is_valid_move(row, col, value):
-                    return f"Invalid move. {value} cannot be placed at row {row+1}, column {col+1}."
-                
-                self.current_board[row][col] = value
-                return f"Placed {value} at row {row+1}, column {col+1}."
-            
-            elif command.get('command_type') == 'difficulty':
-                difficulty = command.get('difficulty', 'medium').lower()
-                if difficulty not in ['easy', 'medium', 'hard', 'expert']:
-                    return f"Invalid difficulty level: {difficulty}. Valid options are easy, medium, hard, and expert."
-                
-                # Store the current difficulty setting
-                self.current_difficulty = difficulty
-                
-                # Don't start a new game, just acknowledge the difficulty change
-                return f"Difficulty set to {difficulty}. Say 'new game' to start a game with this difficulty."
-            
-            elif command.get('command_type') == 'action':
-                action = command.get('action')
-                if action == 'new game':
-                    # Use the stored difficulty setting
-                    return self.new_game(self.current_difficulty)  
-                elif action == 'solve':
-                    return self.solve_board()
-                elif action == 'hint':
-                    return self.get_hint()
-                elif action == 'read board':
+                if target == 'row':
+                    index = command.get('index', 1)
+                    if 1 <= index <= 9:
+                        return self.read_row(index - 1)
+                    else:
+                        return "Invalid row number. Please specify between 1 and 9."
+                        
+                elif target == 'column':
+                    index = command.get('index', 1)
+                    if 1 <= index <= 9:
+                        return self.read_column(index - 1)
+                    else:
+                        return "Invalid column number. Please specify between 1 and 9."
+                        
+                elif target == 'cell':
+                    row = command.get('row', 1)
+                    col = command.get('column', 1)
+                    if 1 <= row <= 9 and 1 <= col <= 9:
+                        return self.read_cell(row - 1, col - 1)
+                    else:
+                        return "Invalid cell coordinates. Please specify between 1 and 9."
+                        
+                elif target == 'board':
                     return self.read_board_state()
+                    
                 else:
-                    return f"Unknown action: {action}"
+                    return "I don't understand what you want me to read."
             
-            else:
-                return "Invalid command type."
+            # Game commands
+            elif command.get('command_type') == 'game':
+                action = command.get('action')
+                
+                if action == 'check_solution':
+                    return self.check_solution()
+                    
+                elif action == 'new_game':
+                    difficulty = command.get('difficulty', self.current_difficulty)
+                    return self.new_game(difficulty)
+                    
+                elif action == 'change_difficulty':
+                    difficulty = command.get('difficulty', 'medium')
+                    if difficulty not in ['easy', 'medium', 'hard', 'expert']:
+                        return f"Invalid difficulty: {difficulty}. Please use easy, medium, hard, or expert."
+                    self.current_difficulty = difficulty
+                    return f"Difficulty changed to {difficulty}. Say 'start new game' to begin."
+            
+            # Help commands
+            elif command.get('command_type') == 'help':
+                topic = command.get('topic')
+                if topic == 'rules':
+                    return self.explain_rules()
+                elif topic == 'commands':
+                    return self.list_commands()
+            
+            # Leaderboard commands
+            elif command.get('command_type') == 'leaderboard':
+                return "Opening leaderboard..."
+            
+            # Auth commands
+            elif command.get('command_type') == 'auth':
+                if command.get('action') == 'logout':
+                    return "You have been logged out."
+            
+            return "I didn't understand that command. Please try again."
+            
         except Exception as e:
-            print(f"Error in update_game: {e}")
+            logging.error(f"Error in update_game: {e}")
             return f"An error occurred: {str(e)}"
+    
+    def read_row(self, row_index):
+        """Read the contents of a specific row"""
+        row = self.current_board[row_index]
+        values = [str(x) if x != 0 else "empty" for x in row]
+        return f"Row {row_index + 1} contains: " + ", ".join(values)
+
+    def read_column(self, col_index):
+        """Read the contents of a specific column"""
+        column = [self.current_board[row][col_index] for row in range(9)]
+        values = [str(x) if x != 0 else "empty" for x in column]
+        return f"Column {col_index + 1} contains: " + ", ".join(values)
+
+    def read_cell(self, row_index, col_index):
+        """Read the contents of a specific cell"""
+        value = self.current_board[row_index][col_index]
+        cell_status = "pre-filled" if self.original_board[row_index][col_index] != 0 else "user-filled" if value != 0 else "empty"
+        return f"Cell at row {row_index + 1}, column {col_index + 1} is {cell_status} with value {value if value != 0 else 'none'}"
+
+    def explain_rules(self):
+        """Explain the rules of Sudoku"""
+        return """Sudoku rules:
+        1. Fill the 9x9 grid with digits from 1 to 9
+        2. Each row must contain all digits from 1 to 9 without repetition
+        3. Each column must contain all digits from 1 to 9 without repetition
+        4. Each 3x3 box must contain all digits from 1 to 9 without repetition
+        5. The puzzle starts with some cells pre-filled that cannot be changed
+        """
+
+    def list_commands(self):
+        """List available voice commands"""
+        return """Available commands:
         
+        Board Reading:
+        - "read row [1-9]" (Read a specific row)
+        - "read column [1-9]" (Read a specific column)
+        - "read cell row [1-9] column [1-9]" (Read a specific cell)
+        - "read board" (Read the entire board)
+        
+        Game Control:
+        - "start new game with [easy/medium/hard/expert]"
+        - "change difficulty to [easy/medium/hard/expert]"
+        - "check solution" (Verify your current solution)
+        
+        Help:
+        - "explain rules" (Hear the rules of Sudoku)
+        - "what can i say" (List available commands)
+        
+        Navigation:
+        - "show leaderboard"
+        - "logout"
+        """
+
+    def check_solution(self):
+        """Check if the current board is solved correctly"""
+        if not self.is_board_complete():
+            return "The board is not complete yet. Please fill all empty cells."
+        
+        if self.is_solution_correct():
+            return "Congratulations! Your solution is correct!"
+        else:
+            errors = self.find_errors()
+            if errors:
+                return f"Your solution has {len(errors)} errors. Please check: {', '.join(errors[:3])}"
+            return "Your solution contains errors. Please check your numbers."
+            
+    def find_errors(self):
+        """Find errors in the current solution"""
+        errors = []
+        
+        # Check rows
+        for row in range(9):
+            numbers = [n for n in self.current_board[row] if n != 0]
+            if len(numbers) != len(set(numbers)):
+                errors.append(f"row {row+1}")
+        
+        # Check columns
+        for col in range(9):
+            numbers = [self.current_board[row][col] for row in range(9) if self.current_board[row][col] != 0]
+            if len(numbers) != len(set(numbers)):
+                errors.append(f"column {col+1}")
+        
+        # Check 3x3 boxes
+        for box_row in range(0, 9, 3):
+            for box_col in range(0, 9, 3):
+                numbers = []
+                for r in range(box_row, box_row + 3):
+                    for c in range(box_col, box_col + 3):
+                        if self.current_board[r][c] != 0:
+                            numbers.append(self.current_board[r][c])
+                if len(numbers) != len(set(numbers)):
+                    errors.append(f"box at row {box_row+1} column {box_col+1}")
+        
+        return errors
+    
+    def is_board_complete(self):
+        """Check if all cells are filled"""
+        return all(cell != 0 for row in self.current_board for cell in row)
+
+    def is_solution_correct(self):
+        """Check if the current board is a valid solution"""
+        # Check rows
+        for row in self.current_board:
+            if sorted(row) != list(range(1, 10)):
+                return False
+                
+        # Check columns
+        for col in range(9):
+            column = [self.current_board[row][col] for row in range(9)]
+            if sorted(column) != list(range(1, 10)):
+                return False
+                
+        # Check 3x3 boxes
+        for box_row in range(0, 9, 3):
+            for box_col in range(0, 9, 3):
+                box = []
+                for r in range(box_row, box_row + 3):
+                    for c in range(box_col, box_col + 3):
+                        box.append(self.current_board[r][c])
+                if sorted(box) != list(range(1, 10)):
+                    return False
+                    
+        return True
+        
+     
     def read_board_state(self):
         """Generate a verbal description of the current board state"""
         description = "Here's the current board state: "

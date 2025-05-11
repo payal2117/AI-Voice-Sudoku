@@ -1,20 +1,50 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import { Mic, Loader2, RefreshCw, Volume2, HelpCircle } from "lucide-react";
 
 const SudokuBoard = () => {
+  const router = useRouter();
   const [board, setBoard] = useState(Array(9).fill().map(() => Array(9).fill(0)));
   const [originalBoard, setOriginalBoard] = useState(Array(9).fill().map(() => Array(9).fill(0)));
   const [isListening, setIsListening] = useState(false);
+  const [selectedCell, setSelectedCell] = useState(null);
   const [message, setMessage] = useState("Welcome to AI Voice Sudoku");
   const [difficulty, setDifficulty] = useState("medium");
+  const [user, setUser] = useState(null);
+  const [pendingPlacement, setPendingPlacement] = useState(null);
   const [command, setCommand] = useState("");
+  const [isInputFocused, setIsInputFocused] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
+  const [showTextInput, setShowTextInput] = useState(false);
 
   useEffect(() => {
     fetchBoard();
+    speakResponse(message);
+    const urlParams = new URLSearchParams(window.location.search);
+    const username = urlParams.get('username');
+    if (username) setUser(username);
   }, []);
+
+  useEffect(() => {
+  const handleKeyDown = (event) => {
+    if (document.activeElement.tagName !== 'INPUT' && 
+        document.activeElement.tagName !== 'TEXTAREA' && 
+        event.code === "Space") {
+      event.preventDefault();
+      if (isListening) {
+        stopListening();
+      } else {
+        startListening();
+      }
+    }
+  };
+
+  window.addEventListener("keydown", handleKeyDown);
+  return () => window.removeEventListener("keydown", handleKeyDown);
+}, [isListening]);
+
 
   const fetchBoard = async () => {
     try {
@@ -33,15 +63,18 @@ const SudokuBoard = () => {
     }
   };
 
-  // Start listening for voice commands
   const startListening = async () => {
     setIsListening(true);
     setMessage("Listening...");
+    speakResponse("Listening...");
 
     try {
+      await navigator.mediaDevices.getUserMedia({ audio: true });
+      
       const response = await fetch("http://localhost:5000/api/listen", {
         method: "POST",
       });
+      
       const data = await response.json();
 
       if (data.status === "error") {
@@ -53,83 +86,510 @@ const SudokuBoard = () => {
       }
     } catch (error) {
       console.error("Error in voice recognition:", error);
-      setMessage("Error connecting to server");
+      if (error.name === 'NotAllowedError') {
+        setMessage("Microphone access was denied. Please allow microphone access.");
+      } else {
+        setMessage("Error connecting to server");
+      }
     } finally {
       setIsListening(false);
     }
   };
 
-  const processCommand = async (commandText) => {
-    try {
-      const response = await fetch("http://localhost:5000/api/process", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ command: commandText }),
-      });
-      const data = await response.json();
-      
-      // Parse the processed command to check what type it is
-      if (data.processed) {
-        try {
-          const parsedCommand = JSON.parse(data.processed);
-          console.log("Parsed command:", parsedCommand);
-          
-          if (parsedCommand.command_type === 'difficulty') {
-            const newDifficulty = parsedCommand.difficulty.toLowerCase();
-            console.log(`Changing difficulty to ${newDifficulty}`);
-            
-            // Update local state
-            setDifficulty(newDifficulty);
-            setMessage(`Difficulty changed to ${newDifficulty}. Say "new game" to start with this difficulty.`);
-            
-            // Notify backend about difficulty change
-            await fetch("http://localhost:5000/api/change_difficulty", {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify({ difficulty: newDifficulty }),
-            });
-            
-            // Speak the confirmation
-            speakResponse(`Difficulty changed to ${newDifficulty}. Say "new game" to start with this difficulty.`);
-            return;
-          }
-          else if (parsedCommand.command_type === 'action' && parsedCommand.action === 'new game') {
-            console.log("Starting new game with current difficulty:", difficulty);
-            
-            // Explicitly call startNewGame with the current difficulty
-            await startNewGame(difficulty);
-            
-            // Update the message
-            setMessage(`New game started with ${difficulty} difficulty`);
-            return;
-          }
-        } catch (parseError) {
-          console.error("Error parsing processed command:", parseError);
-        }
-      }
+  const handleCellClick = (rowIndex, colIndex) => {
+  // Don't allow editing of original/pre-filled cells
+  if (originalBoard[rowIndex][colIndex] !== null) {
+    setMessage(`This cell is pre-filled with ${originalBoard[rowIndex][colIndex]} and cannot be changed.`);
+    speakResponse(`This cell is pre-filled with ${originalBoard[rowIndex][colIndex]} and cannot be changed.`);
+    return;
+  }
+  
+  setSelectedCell({ row: rowIndex, col: colIndex });
+};
 
-      // Default response processing
-      if (data.status === "exit") {
-        setMessage("Thanks for playing! Refresh the page to start again.");
-      } else {
-        setMessage(data.response || "Command processed");
-        if (data.response) {
-          speakResponse(data.response);
-        }
+// Add this effect to handle keyboard input
+useEffect(() => {
+  const handleKeyDown = (e) => {
+    if (!selectedCell) return;
+    
+    const { row, col } = selectedCell;
+    
+    // Handle number input (1-9)
+    if (e.key >= '1' && e.key <= '9') {
+      const value = parseInt(e.key);
+      
+      // Check if the move is valid
+      if (isMoveValid(row, col, value)) {
+        const newBoard = [...board];
+        newBoard[row][col] = value;
+        setBoard(newBoard);
         
-        // Refresh the board after any commands that might change it
-        await fetchBoard();
+        const msg = `Placed ${value} at row ${row + 1}, column ${col + 1}`;
+        setMessage(msg);
+        speakResponse(msg);
       }
-    } catch (error) {
-      console.error("Error processing command:", error);
-      setMessage("Error connecting to server");
+    }
+    
+    // Handle backspace/delete to clear cell
+    else if (e.key === 'Backspace' || e.key === 'Delete') {
+      const newBoard = [...board];
+      newBoard[row][col] = 0;
+      setBoard(newBoard);
+      
+      const msg = `Cleared cell at row ${row + 1}, column ${col + 1}`;
+      setMessage(msg);
+      speakResponse(msg);
+    }
+    
+    // Handle arrow keys for navigation
+    else if (e.key === 'ArrowUp' && row > 0) {
+      setSelectedCell({ row: row - 1, col });
+    }
+    else if (e.key === 'ArrowDown' && row < 8) {
+      setSelectedCell({ row: row + 1, col });
+    }
+    else if (e.key === 'ArrowLeft' && col > 0) {
+      setSelectedCell({ row, col: col - 1 });
+    }
+    else if (e.key === 'ArrowRight' && col < 8) {
+      setSelectedCell({ row, col: col + 1 });
     }
   };
   
+  window.addEventListener('keydown', handleKeyDown);
+  return () => window.removeEventListener('keydown', handleKeyDown);
+}, [selectedCell, board, originalBoard]);
+
+// Add this helper function to validate moves
+const isMoveValid = (row, col, value) => {
+  // Check row
+  if (board[row].includes(value)) {
+    const msg = `Row ${row + 1} already contains ${value}.`;
+    setMessage(msg);
+    speakResponse(msg);
+    return false;
+  }
+  
+  // Check column
+  const columnValues = board.map(r => r[col]);
+  if (columnValues.includes(value)) {
+    const msg = `Column ${col + 1} already contains ${value}.`;
+    setMessage(msg);
+    speakResponse(msg);
+    return false;
+  }
+  
+  // Check subgrid
+  const startRow = Math.floor(row / 3) * 3;
+  const startCol = Math.floor(col / 3) * 3;
+  for (let i = 0; i < 3; i++) {
+    for (let j = 0; j < 3; j++) {
+      if (board[startRow + i][startCol + j] === value) {
+        const msg = `Subgrid already contains ${value}.`;
+        setMessage(msg);
+        speakResponse(msg);
+        return false;
+      }
+    }
+  }
+  
+  return true;
+};
+
+ 
+const isValidGroup = (group) => {
+  const nums = group.filter((n) => n !== 0 && n !== null);
+  return new Set(nums).size === nums.length && nums.length === 9;
+};
+
+const checkSolution = () => {
+  // Check rows
+  for (let row = 0; row < 9; row++) {
+    if (!isValidGroup(board[row])) {
+      const msg = `Row ${row + 1} is invalid.`;
+      setMessage(msg);
+      speakResponse(msg);
+      return;
+    }
+  }
+
+  // Check columns
+  for (let col = 0; col < 9; col++) {
+    const column = board.map((row) => row[col]);
+    if (!isValidGroup(column)) {
+      const msg = `Column ${col + 1} is invalid.`;
+      setMessage(msg);
+      speakResponse(msg);
+      return;
+    }
+  }
+
+  // Check subgrids
+  for (let boxRow = 0; boxRow < 3; boxRow++) {
+    for (let boxCol = 0; boxCol < 3; boxCol++) {
+      const subgrid = [];
+      for (let i = 0; i < 3; i++) {
+        for (let j = 0; j < 3; j++) {
+          subgrid.push(board[boxRow * 3 + i][boxCol * 3 + j]);
+        }
+      }
+      if (!isValidGroup(subgrid)) {
+        const msg = `Subgrid starting at row ${boxRow * 3 + 1}, column ${boxCol * 3 + 1} is invalid.`;
+        setMessage(msg);
+        speakResponse(msg);
+        return;
+      }
+    }
+  }
+
+  const msg = "Congratulations! Your solution looks correct.";
+  setMessage(msg);
+  speakResponse(msg);
+};
+
+const processCommand = async (commandText) => {
+    try {
+        const response = await fetch("http://localhost:5000/api/process", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ command: commandText }),
+        });
+        
+        const data = await response.json();
+        console.log("Server response:", data);
+
+        // Parse the processed field if it exists
+        let parsedCommand = {};
+        if (data.processed) {
+            try {
+                parsedCommand = JSON.parse(data.processed);
+                console.log("Parsed command:", parsedCommand);
+            } catch (parseError) {
+                console.error("Error parsing processed command:", parseError);
+                setMessage("Sorry, I couldn't understand that command.");
+                speakResponse("Sorry, I couldn't understand that command.");
+                return;
+            }
+        }
+
+        // Handle empty or null responses
+        if (Object.keys(parsedCommand).length === 0 || 
+            (parsedCommand.command_type === null && parsedCommand.action === null)) {
+            setMessage("Sorry, I didn't understand that command. Try something like 'read row 3' or 'place 5 in row 2 column 4'.");
+            speakResponse("Sorry, I didn't understand that command. Try being more specific.");
+            return;
+        }
+
+        
+        if (parsedCommand.command_type === 'read') {
+            // Row reading
+            if (parsedCommand.target === 'row' && parsedCommand.index) {
+                const rowIndex = parsedCommand.index - 1; // Convert to 0-based
+                const row = board[rowIndex];
+                const rowText = parsedCommand.message || 
+                    `Row ${parsedCommand.index} contains: ${row
+                        .map((val, colIndex) => val !== null ? `${val} in column ${colIndex + 1}` : null)
+                        .filter(Boolean)
+                        .join(', ')}`;
+                setMessage(rowText);
+                speakResponse(rowText);
+            }
+            // Column reading
+            else if (parsedCommand.target === 'column' && parsedCommand.index) {
+                const colIndex = parsedCommand.index - 1; // Convert to 0-based
+                const column = board.map(row => row[colIndex]);
+                const colText = parsedCommand.message || 
+                    (column.some(val => val !== null) 
+                        ? `Column ${parsedCommand.index} contains: ${column
+                            .map((val, rowIndex) => val !== null ? `${val} in row ${rowIndex + 1}` : null)
+                            .filter(Boolean)
+                            .join(', ')}`
+                        : `Column ${parsedCommand.index} is empty`);
+                setMessage(colText);
+                speakResponse(colText);
+            }
+            // Cell reading
+            else if (parsedCommand.target === 'cell' && parsedCommand.row && parsedCommand.column) {
+                const rowIndex = parsedCommand.row - 1; // Convert to 0-based
+                const colIndex = parsedCommand.column - 1; // Convert to 0-based
+                const cellValue = board[rowIndex][colIndex];
+                const cellText = parsedCommand.message || 
+                    (cellValue !== null 
+                        ? `Cell at row ${parsedCommand.row}, column ${parsedCommand.column} contains ${cellValue}`
+                        : `Cell at row ${parsedCommand.row}, column ${parsedCommand.column} is empty`);
+                setMessage(cellText);
+                speakResponse(cellText);
+            }
+            // Entire board reading
+            else if (parsedCommand.target === 'board') {
+                const boardText = parsedCommand.message || 
+                    "Current board state:\n" + 
+                    board.map((row, rowIndex) => 
+                        `Row ${rowIndex + 1}: ` + 
+                        row.map(val => val !== null ? val : ' ').join(' | ')
+                    ).join('\n');
+                setMessage(boardText);
+                speakResponse(boardText);
+            }
+            // Subgrid reading (3x3 boxes)
+            else if (parsedCommand.target === 'subgrid' && parsedCommand.index) {
+                const subgridIndex = parsedCommand.index - 1; // Convert to 0-based
+                const startRow = Math.floor(subgridIndex / 3) * 3;
+                const startCol = (subgridIndex % 3) * 3;
+                let subgridValues = [];
+                
+                for (let i = 0; i < 3; i++) {
+                    for (let j = 0; j < 3; j++) {
+                        const val = board[startRow + i][startCol + j];
+                        if (val !== null) {
+                            subgridValues.push(`${val} at row ${startRow + i + 1} column ${startCol + j + 1}`);
+                        }
+                    }
+                }
+                
+                const subgridText = parsedCommand.message || 
+                    (subgridValues.length > 0
+                        ? `Subgrid ${parsedCommand.index} contains: ${subgridValues.join(', ')}`
+                        : `Subgrid ${parsedCommand.index} is empty`);
+                setMessage(subgridText);
+                speakResponse(subgridText);
+            }
+            else if (parsedCommand.message) {
+                setMessage(parsedCommand.message);
+                speakResponse(parsedCommand.message);
+            }
+            return;
+        }else if (parsedCommand.command_type === 'game') {
+            if (parsedCommand.action === 'new game') {
+                const newDifficulty = parsedCommand.parameters.difficulty.toLowerCase() || difficulty;
+                await startNewGame(newDifficulty);
+                const msg = `New game started with ${newDifficulty} difficulty`;
+                setMessage(msg);
+                speakResponse(msg);
+                return;
+            }
+            else if (parsedCommand.action === 'change_difficulty' && parsedCommand.parameters.difficulty) {
+                const newDifficulty = parsedCommand.parameters.difficulty.toLowerCase() || difficulty;
+                setDifficulty(newDifficulty);
+                const msg = `Difficulty changed to ${newDifficulty}. New game started with ${newDifficulty} difficulty`;
+                await startNewGame(newDifficulty);
+                setMessage(msg);
+                speakResponse(msg);
+                return;
+            } 
+            else if (parsedCommand.action === 'check solution') {
+                const msg = "Checking your solution...";
+                setMessage(msg);
+                speakResponse(msg);
+                await submitSolution();
+                return;
+            }
+            else if (parsedCommand.action === 'submit solution') {
+                await submitSolution();
+                return;
+            }
+            else if (parsedCommand.action === 'place') {
+                const value = parseInt(parsedCommand.parameters.value);
+                const row = parseInt(parsedCommand.parameters.row) - 1;
+                const col = parseInt(parsedCommand.parameters.column) - 1;
+
+                if (row < 0 || row > 8 || col < 0 || col > 8) {
+                    const msg = "Invalid position. Rows and columns must be between 1 and 9.";
+                    setMessage(msg);
+                    speakResponse(msg);
+                    return;
+                }
+
+                if (value < 1 || value > 9) {
+                    const msg = "Invalid value. Please use a number between 1 and 9.";
+                    setMessage(msg);
+                    speakResponse(msg);
+                    return;
+                }
+
+                if (originalBoard[row][col] !== null) {
+                    const msg = `This cell is pre-filled with ${originalBoard[row][col]} and cannot be changed.`;
+                    setMessage(msg);
+                    speakResponse(msg);
+                    return;
+                }
+
+                // Check for duplicates in row
+                if (board[row].includes(value)) {
+                    const msg = `Row ${row + 1} already contains ${value}.`;
+                    setMessage(msg);
+                    speakResponse(msg);
+                    return;
+                }
+
+      
+                const columnValues = board.map(r => r[col]);
+                if (columnValues.includes(value)) {
+                    const msg = `Column ${col + 1} already contains ${value}.`;
+                    setMessage(msg);
+                    speakResponse(msg);
+                    return;
+                }
+
+                // Check for duplicates in subgrid
+                const startRow = Math.floor(row / 3) * 3;
+                const startCol = Math.floor(col / 3) * 3;
+                for (let i = 0; i < 3; i++) {
+                    for (let j = 0; j < 3; j++) {
+                        if (board[startRow + i][startCol + j] === value) {
+                            const msg = `Subgrid already contains ${value}.`;
+                            setMessage(msg);
+                            speakResponse(msg);
+                            return;
+                        }
+                    }
+                }
+
+               if (board[row][col] !== null && board[row][col] !== 0) {
+                    const msg = `This cell already contains ${board[row][col]}. Do you want to replace it with ${value}? Please say yes or no.`;
+                    setPendingPlacement({ value, row, col });
+                    setMessage(msg);
+                    speakResponse(msg);
+                    return;
+                }
+                const newBoard = [...board];
+                newBoard[row][col] = value;
+                setBoard(newBoard);
+
+                const msg = parsedCommand.message || `Placed ${value} at row ${row + 1}, column ${col + 1}`;
+                setMessage(msg);
+                speakResponse(msg);
+                return;
+            }
+            else if (parsedCommand.action === 'remove') {
+                const row = parseInt(parsedCommand.parameters.row) - 1;
+                const col = parseInt(parsedCommand.parameters.column) - 1;
+
+                // Validate position
+                if (row < 0 || row > 8 || col < 0 || col > 8) {
+                  const msg = "Invalid position. Rows and columns must be between 1 and 9.";
+                  setMessage(msg);
+                  speakResponse(msg);
+                  return;
+                }
+
+                // Prevent modification of system-given cells
+                if (originalBoard[row][col] !== null) {
+                  const msg = `This cell is initially pre-filled with ${originalBoard[row][col]} and cannot be removed or modified.`;
+                  setMessage(msg);
+                  speakResponse(msg);
+                  return;
+                }
+
+                // Check if the cell is already empty
+                if (board[row][col] === 0 || board[row][col] === null) {
+                  const msg = `Cell at row ${row + 1}, column ${col + 1} is already empty.`;
+                  setMessage(msg);
+                  speakResponse(msg);
+                  return;
+                }
+
+                // Perform removal
+                const newBoard = [...board];
+                newBoard[row][col] = null;
+                setBoard(newBoard);
+
+                const msg = parsedCommand.message || `Removed value from row ${row + 1}, column ${col + 1}`;
+                setMessage(msg);
+                speakResponse(msg);
+                return;
+              }
+        } else if (parsedCommand.command_type === 'help') {
+          handleHelpCommand();
+        } else if (parsedCommand.command_type === 'auth') {
+          handleAuthCommand(parsedCommand);
+        } 
+        
+        if (parsedCommand.command_type === 'confirmation' && pendingPlacement) {
+            const { value, row, col } = pendingPlacement;
+
+            if (parsedCommand.confirmation === 'yes') {
+                const newBoard = [...board];
+                newBoard[row][col] = value;
+                setBoard(newBoard);
+                setPendingPlacement(null);
+
+                const msg = `Okay, replaced the cell with ${value}.`;
+                setMessage(msg);
+                speakResponse(msg);
+            } else if (parsedCommand.confirmation === 'no') {
+                setPendingPlacement(null);
+                const msg = "Okay, the cell was not changed.";
+                setMessage(msg);
+                speakResponse(msg);
+            }
+            return;
+        }
+
+        // Handle other command types or fallback
+        if (data.response) {
+            setMessage(data.response);
+            speakResponse(data.response);
+        } else if (parsedCommand.message) {
+            setMessage(parsedCommand.message);
+            speakResponse(parsedCommand.message);
+        } else {
+            setMessage("Command processed");
+        }
+
+        // Refresh the board after any commands that might change it
+        await fetchBoard();
+
+    } catch (error) {
+        console.error("Error processing command:", error);
+        setMessage("Error connecting to server");
+        speakResponse("Sorry, I'm having trouble connecting to the server.");
+    }
+};
+
+  const stopListening = () => {
+    setIsListening(false);
+    setMessage("Stopped listening");
+    speakResponse("Stopped listening");
+  };
+
+   const handleHelpCommand = () => {
+    const helpText = "Available commands: " +
+      "'place number in row column', " +
+      "'new game', " +
+      "'hint', " +
+      "'read board', " +
+      "'read row number', " +
+      "'read column number', " +
+      "'read cell row column', " +
+      "'change difficulty', " +
+      "'what are my points', " +
+      "'check solution', " +
+      "'leaderboard', " +
+      "'logout'";
+    setMessage(helpText);
+    speakResponse(helpText);
+  };
+
+  const handleAuthCommand = async (command) => {
+    if (command.action === "login") {
+      setUser(command.username);
+      setMessage(`Welcome ${command.username}`);
+      speakResponse(`Welcome ${command.username}`);
+    } else if (command.action === "logout") {
+      setUser(null);
+      setMessage("You are logged out");
+      speakResponse("You are logged out. Returning to home page.");
+      setTimeout(() => router.push("/"), 2000);
+    } else if (command.action === "register") {
+      setUser(command.username);
+      setMessage(`Account created for ${command.username}`);
+      speakResponse(`Account created for ${command.username}. You are now logged in.`);
+    }
+  };
+
   const speakResponse = async (text) => {
     try {
       await fetch("http://localhost:5000/api/speak", {
@@ -150,7 +610,6 @@ const SudokuBoard = () => {
   };
 
   const submitSolution = async () => {
-    // First check if the board is completely filled
     if (!isBoardComplete()) {
       setMessage("Please complete the board before submitting!");
       speakResponse("Please complete the board before submitting!");
@@ -223,13 +682,13 @@ const SudokuBoard = () => {
 
   // Get cell background color based on its state
   const getCellColor = (rowIndex, colIndex, value) => {
-    if (originalBoard[rowIndex][colIndex] !== 0) {
-      return "bg-gray-200"; // Prefilled cells
+    if (originalBoard[rowIndex][colIndex] !== null) {
+      return "bg-gray-400"; 
     }
-    if (value !== 0) {
-      return "bg-blue-100"; // User-filled cells
+    if (value !== null) {
+      return "bg-blue-100"; 
     }
-    return "bg-white"; // Empty cells
+    return "bg-white"; 
   };
 
   // Get cell border styles
@@ -260,6 +719,8 @@ const SudokuBoard = () => {
 
     return borderClasses;
   };
+
+  
 
   return (
     <div className="max-w-4xl mx-auto p-6">
@@ -339,6 +800,13 @@ const SudokuBoard = () => {
             </button>
 
             <button
+              onClick={() => checkSolution()}
+              className="bg-purple-600 text-white px-3 py-2 rounded hover:bg-purple-700 flex items-center gap-1"
+            >
+              Check Solution
+            </button>
+
+            <button
               onClick={() => setShowHelp(!showHelp)}
               className="bg-gray-200 text-gray-700 px-3 py-2 rounded hover:bg-gray-300"
             >
@@ -348,9 +816,52 @@ const SudokuBoard = () => {
         </div>
 
         {/* Message Display */}
-        <div className="p-4 bg-blue-50 flex items-center gap-3 border-b">
-          <Volume2 className="h-5 w-5 text-blue-600 flex-shrink-0" />
-          <p className="text-gray-800">{message}</p>
+        <div className="p-4 bg-blue-50 flex flex-col gap-3 border-b">
+          <div className="flex items-center gap-3">
+            <Volume2 className="h-5 w-5 text-blue-600 flex-shrink-0" />
+            <p className="text-gray-800">{message}</p>
+            <button 
+              onClick={() => setShowTextInput(!showTextInput)}
+              className="text-blue-600 hover:text-blue-800 text-sm font-medium"
+            >
+              {showTextInput ? 'Hide text input' : 'Type instead of speak'}
+            </button>
+          </div>
+          
+           {showTextInput && (  
+          <div className="flex gap-2 mt-2">
+            <input
+              type="text"
+              value={command}
+              onChange={(e) => setCommand(e.target.value)}
+              placeholder="Type your command here..."
+              className="flex-1 border rounded px-3 py-2 text-black focus:outline-none focus:ring-2 focus:ring-blue-500"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  processCommand(command);
+                  setCommand('');
+                }
+
+                if (e.key === ' ') {
+                  e.stopPropagation();
+                }
+
+              }}
+              onFocus={() => setIsInputFocused(true)}
+              onBlur={() => setIsInputFocused(false)}
+
+            />
+            <button
+              onClick={() => {
+                processCommand(command);
+                setCommand('');
+              }}
+              className="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              OK
+            </button>
+          </div>
+          )}
         </div>
 
         {/* Command Display */}
@@ -409,8 +920,12 @@ const SudokuBoard = () => {
                       ${getCellColor(rowIndex, colIndex, cell)}
                       ${getCellBorder(rowIndex, colIndex)}
                       ${originalBoard[rowIndex][colIndex] !== 0 ? "font-bold text-gray-800" : "text-blue-600"}
+                      ${selectedCell?.row === rowIndex && selectedCell?.col === colIndex ? "ring-2 ring-blue-500" : ""}
                       text-lg
+                      cursor-pointer
                     `}
+                     onClick={() => handleCellClick(rowIndex, colIndex)}
+                    tabIndex={0}
                   >
                     {cell !== 0 ? cell : ""}
                   </div>
