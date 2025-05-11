@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from 'next/navigation';
+import { Mic, Loader2, Volume2 } from "lucide-react";
 
 export default function SignupPage() {
     const router = useRouter(); 
@@ -13,8 +14,14 @@ export default function SignupPage() {
     password: "",
     confirmPassword: ""
   });
+  
+  const [showTextInput, setShowTextInput] = useState(false);
+  const [command, setCommand] = useState("");
   const [error, setError] = useState("");
+  const [isInputFocused, setIsInputFocused] = useState(false);
+  const [message, setMessage] = useState("Welcome to AI Voice Sudoku Login");
   const [success, setSuccess] = useState(false);
+  const [isListening, setIsListening] = useState(false);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -22,6 +29,20 @@ export default function SignupPage() {
       ...formData,
       [name]: value
     });
+  };
+
+   const speakResponse = async (text) => {
+    try {
+      await fetch("http://localhost:5000/api/speak", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ text }),
+      });
+    } catch (error) {
+      console.error("Error with text-to-speech:", error);
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -59,6 +80,7 @@ export default function SignupPage() {
       };
       
       console.log("Form submitted with:", userData);
+      speakResponse("Heading towards login...");
       
       const response = await fetch('/api/signup', { 
         method: "POST", 
@@ -78,6 +100,148 @@ export default function SignupPage() {
     } catch (err) {
       setError("An error occurred. Please try again.");
       console.error(err);
+    }
+  };
+
+   useEffect(() => {
+      const handleKeyDown = (event) => {
+        if (document.activeElement.tagName !== 'INPUT' && 
+            document.activeElement.tagName !== 'TEXTAREA' && 
+            event.code === "Space") {
+          event.preventDefault();
+          if (isListening) {
+            stopListening();
+          } else {
+            startListening();
+          }
+        }
+      };
+    
+      window.addEventListener("keydown", handleKeyDown);
+      return () => window.removeEventListener("keydown", handleKeyDown);
+    }, [isListening]);
+    
+  
+     const stopListening = () => {
+      setIsListening(false);
+      setMessage("Stopped listening");
+      speakResponse("Stopped listening");
+    };
+  
+    const startListening = async () => {
+      setIsListening(true);
+      setMessage("Listening...");
+      speakResponse("Listening...");
+  
+      try {
+        await navigator.mediaDevices.getUserMedia({ audio: true });
+        
+        const response = await fetch("http://localhost:5000/api/listen", {
+          method: "POST",
+        });
+        
+        const data = await response.json();
+  
+        if (data.status === "error") {
+          setMessage("I couldn't understand you. Please try again.");
+          setCommand("");
+        } else {
+          setCommand(data.command);
+          processCommand(data.command);
+        }
+      } catch (error) {
+        console.error("Error in voice recognition:", error);
+        if (error.name === 'NotAllowedError') {
+          setMessage("Microphone access was denied. Please allow microphone access.");
+        } else {
+          setMessage("Error connecting to server");
+        }
+      } finally {
+        setIsListening(false);
+      }
+    };
+
+
+const processCommand = async (commandText) => {
+    try {
+      const response = await fetch("http://localhost:5000/api/process", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ command: commandText }),
+      });
+      
+      const data = await response.json();
+      console.log("Server response:", data);
+
+      // Parse the processed field if it exists
+      let parsedCommand = {};
+      if (data.processed) {
+        try {
+          parsedCommand = JSON.parse(data.processed);
+          console.log("Parsed command:", parsedCommand);
+        } catch (parseError) {
+          console.error("Error parsing processed command:", parseError);
+          setMessage("Sorry, I couldn't understand that command.");
+          speakResponse("Sorry, I couldn't understand that command.");
+          return;
+        }
+      }
+
+      // Handle form field commands
+      if (parsedCommand.command_type === 'form_field') {
+        const field = parsedCommand.field.toLowerCase();
+        const value = parsedCommand.value;
+        
+        switch(field) {
+          case 'username':
+            setFormData(prev => ({...prev, username: value}));
+            setMessage(`Username set to ${value}. Please say your email next.`);
+            speakResponse(`Username set to ${value}. Please say your email next.`);
+            break;
+          case 'email':
+            setFormData(prev => ({...prev, email: value}));
+            setMessage(`Email set to ${value}. Please say your password next.`);
+            speakResponse(`Email set to ${value}. Please say your password next.`);
+            break;
+          case 'password':
+            setFormData(prev => ({...prev, password: value}));
+            setMessage(`Password set. Please confirm your password.`);
+            speakResponse(`Password set. Please confirm your password.`);
+            break;
+          case 'confirm password':
+          case 'confirmpassword':
+            setFormData(prev => ({...prev, confirmPassword: value}));
+            setMessage(`Password confirmed. Submitting your registration.`);
+            speakResponse(`Password confirmed. Submitting your registration.`);
+            
+            // Auto-submit the form after a short delay
+            setTimeout(() => {
+              document.getElementById('signup-button').click();
+            }, 1000);
+            break;
+          default:
+            setMessage(`Please specify a valid field: username, email, password, or confirm password.`);
+            speakResponse(`Please specify a valid field: username, email, password, or confirm password.`);
+        }
+      } 
+      // Handle login commands
+      else if (parsedCommand.command_type === 'auth') {
+        if (parsedCommand.action === 'login') {
+          speakResponse("Navigating to login...");
+          router.push('/');
+        }
+      } 
+      // Handle general messages
+      else if (parsedCommand.message) {
+        setMessage(parsedCommand.message);
+        speakResponse(parsedCommand.message);
+      }
+    } catch (error) {
+      console.error("Error processing command:", error);
+      setMessage("Error connecting to server");
+      speakResponse("Sorry, I'm having trouble connecting to the server.");
     }
   };
 
@@ -151,6 +315,87 @@ export default function SignupPage() {
                 </div>
               )}
 
+                <div className="p-4 bg-gray-50 border-b">
+                          <button
+                            id="speak-button"
+                            onClick={startListening}
+                            disabled={isListening}
+                            className={`flex items-center gap-2 px-4 py-2 rounded-full font-medium w-full justify-center ${
+                              isListening
+                                ? "bg-red-100 text-red-700 border border-red-300"
+                                : "bg-blue-600 text-white hover:bg-blue-700"
+                            }`}
+                          >
+                            {isListening ? (
+                              <>
+                                <Loader2 className="h-5 w-5 animate-spin" />
+                                Listening...
+                              </>
+                            ) : (
+                              <>
+                                <Mic className="h-5 w-5" />
+                                Speak Command
+                              </>
+                            )}
+                          </button>
+              
+                          {/* Message Display */}
+                          <div className="mt-3 p-3 bg-blue-50 rounded flex items-center gap-3">
+                            <Volume2 className="h-5 w-5 text-blue-600 flex-shrink-0" />
+                            <p className="text-gray-800">{message}</p>
+                            <button 
+                              onClick={() => setShowTextInput(!showTextInput)}
+                              className="text-blue-600 hover:text-blue-800 text-sm font-medium"
+                            >
+                              {showTextInput ? 'Hide text input' : 'Type instead of speak'}
+                            </button>
+                          </div>
+                          
+                          {showTextInput && (  
+            <div className="flex gap-2 mt-3">
+              <input
+                type="text"
+                value={command}
+                onChange={(e) => setCommand(e.target.value)}
+                placeholder="Type your command here..."
+                className="flex-1 border rounded px-3 py-2 text-black focus:outline-none focus:ring-2 focus:ring-blue-500"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    processCommand(command);
+                    setCommand('');
+                  }
+                  if (e.key === ' ') {
+                    e.preventDefault(); 
+                    e.stopPropagation();
+                    
+                    setCommand(prev => prev + ' ');
+                  }
+                }}
+                onFocus={() => setIsInputFocused(true)}
+                onBlur={() => setIsInputFocused(false)}
+              />
+              <button
+                onClick={() => {
+                  processCommand(command);
+                  setCommand('');
+                }}
+                className="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                OK
+              </button>
+            </div>
+          )}
+                        </div>
+              
+                        {/* Command Display */}
+                        {command && (
+                          <div className="px-4 py-2 bg-gray-100 border-b">
+                            <p className="text-sm">
+                              <span className="text-gray-500">Recognized: </span>
+                              <span className="font-medium text-blue-800">{command}</span>
+                            </p>
+                          </div>
+                        )}
               <div>
                 <label htmlFor="username" className="block text-sm font-medium text-gray-700">
                   Username
@@ -225,6 +470,7 @@ export default function SignupPage() {
 
               <div>
                 <button
+                  id="signup-button"
                   type="submit"
                   className="w-full flex justify-center py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
                 >

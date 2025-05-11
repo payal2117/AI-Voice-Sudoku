@@ -168,10 +168,17 @@ class VoiceSudokuEngine:
             "command_type": "confirmation",
             "confirmation": "yes"
         
-
         - If the user says "no", return:
             "command_type": "confirmation",
             "confirmation": "no"
+            
+        7. For form field inputs:
+        - When user provides credentials, return:
+            "command_type": "form_field",
+            "field": "[field_name]",
+            "value": "[user_input]"
+            
+        - Supported field_names: "username", "email", "password", "confirm password"
         
         Return JSON with these possible fields:
         - command_type: "auth", "game", "navigation", "leaderboard", "help", "points", "read"
