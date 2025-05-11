@@ -24,6 +24,7 @@ const SudokuBoard = () => {
 
   useEffect(() => {
     async function fetchUser() {
+      setCheckingSession(true);
       try {
         const response = await fetch('/api/getUser', {
           credentials: 'include'
@@ -41,6 +42,7 @@ const SudokuBoard = () => {
         console.error('Error fetching user:', error);
         router.push('/');
       } finally {
+        setCheckingSession(false);
         setLoading(false);
       }
     }
@@ -49,12 +51,16 @@ const SudokuBoard = () => {
   }, [router]);
 
   useEffect(() => {
-    if (user) {
+    if(checkingSession) return;
+    if (user && user.email) {
       console.log(user);
       fetchBoard();
       speakResponse(message);
+    } else {
+      speakResponse("You are not logged in");
+      router.push('/');
     }
-  }, [user, message]); 
+  }, [user, checkingSession]); 
 
 
   const fetchBoard = async () => {

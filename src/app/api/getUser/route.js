@@ -11,6 +11,6 @@ export async function GET(request) {
   return NextResponse.json({
     success: true,
     user: session.user,
-    message: "Welcome back!"
+    message: "Welcome to the game!"
   });
 }

@@ -2,16 +2,22 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import { Mic, Loader2, Volume2 } from "lucide-react";
 
 export default function TestGraphQLQuery() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [result, setResult] = useState(null);
+  const [message, setMessage] = useState("Welcome to AI Voice Sudoku Login");
   const [cookies, setCookies] = useState(null);
+  const [isListening, setIsListening] = useState(false);
+  const [showTextInput, setShowTextInput] = useState(false);
+  const [command, setCommand] = useState("");
   const [loading, setLoading] = useState(false);
   const [checkingSession, setCheckingSession] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const router = useRouter();
+  const [isInputFocused, setIsInputFocused] = useState(false);
 
   const checkCookies = () => {
     const allCookies = document.cookie.split(';').map(cookie => cookie.trim());
@@ -27,7 +33,134 @@ export default function TestGraphQLQuery() {
     setCookies(cookieObj);
   };
 
-    const speakResponse = async (text) => {
+  useEffect(() => {
+    const handleKeyDown = (event) => {
+      if (document.activeElement.tagName !== 'INPUT' && 
+          document.activeElement.tagName !== 'TEXTAREA' && 
+          event.code === "Space") {
+        event.preventDefault();
+        if (isListening) {
+          stopListening();
+        } else {
+          startListening();
+        }
+      }
+    };
+  
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isListening]);
+  
+
+   const stopListening = () => {
+    setIsListening(false);
+    setMessage("Stopped listening");
+    speakResponse("Stopped listening");
+  };
+
+  const startListening = async () => {
+    setIsListening(true);
+    setMessage("Listening...");
+    speakResponse("Listening...");
+
+    try {
+      await navigator.mediaDevices.getUserMedia({ audio: true });
+      
+      const response = await fetch("http://localhost:5000/api/listen", {
+        method: "POST",
+      });
+      
+      const data = await response.json();
+
+      if (data.status === "error") {
+        setMessage("I couldn't understand you. Please try again.");
+        setCommand("");
+      } else {
+        setCommand(data.command);
+        processCommand(data.command);
+      }
+    } catch (error) {
+      console.error("Error in voice recognition:", error);
+      if (error.name === 'NotAllowedError') {
+        setMessage("Microphone access was denied. Please allow microphone access.");
+      } else {
+        setMessage("Error connecting to server");
+      }
+    } finally {
+      setIsListening(false);
+    }
+  };
+
+  const processCommand = async (commandText) => {
+    try {
+      const response = await fetch("http://localhost:5000/api/process", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ command: commandText }),
+      });
+      
+      const data = await response.json();
+      console.log("Server response:", data);
+
+      // Parse the processed field if it exists
+      let parsedCommand = {};
+      if (data.processed) {
+        try {
+          parsedCommand = JSON.parse(data.processed);
+          console.log("Parsed command:", parsedCommand);
+        } catch (parseError) {
+          console.error("Error parsing processed command:", parseError);
+          setMessage("Sorry, I couldn't understand that command.");
+          speakResponse("Sorry, I couldn't understand that command.");
+          return;
+        }
+      }
+
+      // Handle login commands
+      if (parsedCommand.command_type === 'auth') {
+        if (parsedCommand.action === 'login') {
+          let shouldSubmit = false;
+
+          if (parsedCommand.parameters) {
+            if (parsedCommand.username) {
+              setEmail(parsedCommand.username);
+              shouldSubmit = true;
+            }
+            if (parsedCommand.parameters.password) {
+              setPassword(parsedCommand.parameters.password);
+              shouldSubmit = true;
+            }
+            if (parsedCommand.message) {
+              setMessage(parsedCommand.message);
+              speakResponse(parsedCommand.message);
+            }
+
+            if(shouldSubmit){
+              console.log("logging in");
+              setTimeout(() => {
+                document.getElementById('submit-button').click();
+              }, 100);
+                      }
+          }
+        } else if (parsedCommand.action === 'register') {
+          speakResponse("Navigating to sign up...");
+          router.push('/signup');
+          
+        }
+      } else if (parsedCommand.message) {
+        setMessage(parsedCommand.message);
+        speakResponse(parsedCommand.message);
+      }
+    } catch (error) {
+      console.error("Error processing command:", error);
+      setMessage("Error connecting to server");
+      speakResponse("Sorry, I'm having trouble connecting to the server.");
+    }
+  };
+
+  const speakResponse = async (text) => {
     try {
       await fetch("http://localhost:5000/api/speak", {
         method: "POST",
@@ -96,6 +229,88 @@ export default function TestGraphQLQuery() {
           Sign in to your account
         </p>
       </div>
+
+      <div className="p-4 bg-gray-50 border-b">
+          <button
+            id="speak-button"
+            onClick={startListening}
+            disabled={isListening}
+            className={`flex items-center gap-2 px-4 py-2 rounded-full font-medium w-full justify-center ${
+              isListening
+                ? "bg-red-100 text-red-700 border border-red-300"
+                : "bg-blue-600 text-white hover:bg-blue-700"
+            }`}
+          >
+            {isListening ? (
+              <>
+                <Loader2 className="h-5 w-5 animate-spin" />
+                Listening...
+              </>
+            ) : (
+              <>
+                <Mic className="h-5 w-5" />
+                Speak Command
+              </>
+            )}
+          </button>
+
+          {/* Message Display */}
+          <div className="mt-3 p-3 bg-blue-50 rounded flex items-center gap-3">
+            <Volume2 className="h-5 w-5 text-blue-600 flex-shrink-0" />
+            <p className="text-gray-800">{message}</p>
+            <button 
+              onClick={() => setShowTextInput(!showTextInput)}
+              className="text-blue-600 hover:text-blue-800 text-sm font-medium"
+            >
+              {showTextInput ? 'Hide text input' : 'Type instead of speak'}
+            </button>
+          </div>
+          
+          {showTextInput && (  
+            <div className="flex gap-2 mt-3">
+              <input
+                type="text"
+                value={command}
+                onChange={(e) => setCommand(e.target.value)}
+                placeholder="Type your command here..."
+                className="flex-1 border rounded px-3 py-2 text-black focus:outline-none focus:ring-2 focus:ring-blue-500"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    processCommand(command);
+                    setCommand('');
+                  }
+                  if (e.key === ' ') {
+                    e.preventDefault(); 
+                    e.stopPropagation();
+                    
+                    setCommand(prev => prev + ' ');
+                  }
+                }}
+                onFocus={() => setIsInputFocused(true)}
+                onBlur={() => setIsInputFocused(false)}
+              />
+              <button
+                onClick={() => {
+                  processCommand(command);
+                  setCommand('');
+                }}
+                className="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                OK
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Command Display */}
+        {command && (
+          <div className="px-4 py-2 bg-gray-100 border-b">
+            <p className="text-sm">
+              <span className="text-gray-500">Recognized: </span>
+              <span className="font-medium text-blue-800">{command}</span>
+            </p>
+          </div>
+        )}
 
       <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md">
         <div className="bg-white py-8 px-4 shadow sm:rounded-lg sm:px-10">
@@ -175,6 +390,7 @@ export default function TestGraphQLQuery() {
 
             <div>
               <button
+                id="submit-button"
                 type="submit"
                 disabled={loading}
                 className="w-full flex justify-center py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed"
