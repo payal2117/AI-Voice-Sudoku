@@ -9,6 +9,7 @@ const SudokuBoard = () => {
   const [board, setBoard] = useState(Array(9).fill().map(() => Array(9).fill(0)));
   const [originalBoard, setOriginalBoard] = useState(Array(9).fill().map(() => Array(9).fill(0)));
   const [isListening, setIsListening] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [selectedCell, setSelectedCell] = useState(null);
   const [message, setMessage] = useState("Welcome to AI Voice Sudoku");
   const [difficulty, setDifficulty] = useState("medium");
@@ -17,15 +18,62 @@ const SudokuBoard = () => {
   const [command, setCommand] = useState("");
   const [isInputFocused, setIsInputFocused] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
+  const [checkingSession, setCheckingSession] = useState(true);
   const [showTextInput, setShowTextInput] = useState(false);
 
+
   useEffect(() => {
-    fetchBoard();
-    speakResponse(message);
-    const urlParams = new URLSearchParams(window.location.search);
-    const username = urlParams.get('username');
-    if (username) setUser(username);
-  }, []);
+    async function fetchUser() {
+      try {
+        const response = await fetch('/api/getUser', {
+          credentials: 'include'
+        });
+        const data = await response.json();
+        
+        if (!data.success) {
+          router.push('/');
+          return;
+        }
+        
+        setUser(data.user);
+        setMessage(data.message || 'Welcome to the game!');
+      } catch (error) {
+        console.error('Error fetching user:', error);
+        router.push('/');
+      } finally {
+        setLoading(false);
+      }
+    }
+    
+    fetchUser();
+  }, [router]);
+
+  useEffect(() => {
+    if (user) {
+      console.log(user);
+      fetchBoard();
+      speakResponse(message);
+    }
+  }, [user, message]); 
+
+
+  const fetchBoard = async () => {
+    try {
+      const response = await fetch("http://localhost:5000/api/board");
+      const data = await response.json();
+      if (data.board && data.original) {
+        setBoard(data.board);
+        setOriginalBoard(data.original);
+        setDifficulty(data.difficulty || "medium");
+      } else {
+        throw new Error("Invalid board data");
+      }
+    } catch (error) {
+      console.error("Error fetching board:", error);
+      setMessage("Error connecting to server");
+    }
+  };
+
 
   useEffect(() => {
   const handleKeyDown = (event) => {
@@ -46,22 +94,7 @@ const SudokuBoard = () => {
 }, [isListening]);
 
 
-  const fetchBoard = async () => {
-    try {
-      const response = await fetch("http://localhost:5000/api/board");
-      const data = await response.json();
-      if (data.board && data.original) {
-        setBoard(data.board);
-        setOriginalBoard(data.original);
-        setDifficulty(data.difficulty || "medium");
-      } else {
-        throw new Error("Invalid board data");
-      }
-    } catch (error) {
-      console.error("Error fetching board:", error);
-      setMessage("Error connecting to server");
-    }
-  };
+  
 
   const startListening = async () => {
     setIsListening(true);
