@@ -16,12 +16,11 @@ const typeDefs = `#graphql
     players: [Player]
     player(player: GetPlayer!): Player
   }
-
   type Mutation {
     createPlayer(email: String!, password: String!, username: String!): Player
     updatePlayer(id: Int!, email: String, password: String, username: String): Player
     deletePlayer(id: Int!): Boolean
-    addPoints(id: Int!, difficulty: Int!): Player
+    addPoints(id: Int!, points: Int!): Player
     resetPoints(id: Int!): Player
   }
 `;

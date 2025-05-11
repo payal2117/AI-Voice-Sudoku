@@ -77,6 +77,9 @@ class VoiceSudokuEngine:
             # Generate a complete solution first
             puzzle = Sudoku(3, 3)  # 3x3 grid (9x9 board)
             puzzle = puzzle.solve()  # Get a completely solved board
+
+
+            print(puzzle)
             
             # Now create a puzzle with the appropriate difficulty by removing cells
             cells_to_empty = int(81 * difficulty_value)  # Higher difficulty = more empty cells
