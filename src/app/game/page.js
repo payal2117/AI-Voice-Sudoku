@@ -400,7 +400,7 @@ const processCommand = async (commandText) => {
                 speakResponse(parsedCommand.message);
             }
             return;
-        }else if (parsedCommand.command_type === 'game') {
+       }else if (parsedCommand.command_type === 'game') {
             if (parsedCommand.action === 'new game') {
                 const newDifficulty = parsedCommand.parameters.difficulty.toLowerCase() || difficulty;
                 await startNewGame(newDifficulty);
@@ -544,7 +544,11 @@ const processCommand = async (commandText) => {
           handleHelpCommand();
         } else if (parsedCommand.command_type === 'auth') {
           handleAuthCommand(parsedCommand);
-        } 
+        } else if (parsedCommand.command_type === 'navigation') {
+          if(parsedCommand.destination === 'leaderboard'){
+            router.push('/leaderboard');
+          }
+        }
         
         if (parsedCommand.command_type === 'confirmation' && pendingPlacement) {
             const { value, row, col } = pendingPlacement;
@@ -671,8 +675,12 @@ const processCommand = async (commandText) => {
       const data = await response.json();
       
       if (data.correct) {
-        setMessage(`Congratulations! Your solution is correct. You earned ${data.points} points!`);
-        speakResponse(`Congratulations! Your solution is correct. You earned ${data.points} points!`);
+      //   setUser(prevUser => ({
+      //   ...prevUser,
+      //   points: prevUser.points + data.points
+      // }));
+        setMessage(`Congratulations! Your solution is correct. You earned ${data.points} points! (Total: ${user.points + data.points})`);
+        speakResponse(`Congratulations! Your solution is correct. You earned ${data.points} points! Your total points are ${user.points + data.points})`);
       } else {
         setMessage("Sorry, your solution contains errors. Keep trying!");
         speakResponse("Sorry, your solution contains errors. Keep trying!");
