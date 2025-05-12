@@ -650,8 +650,7 @@ const processCommand = async (commandText) => {
   // Check if the sudoku board is filled completely
   const isBoardComplete = () => {
     return board.every(row => row.every(cell => cell !== 0));
-  };
-
+  };  
   const submitSolution = async () => {
     if (!isBoardComplete()) {
       setMessage("Please complete the board before submitting!");
@@ -673,14 +672,41 @@ const processCommand = async (commandText) => {
       });
       
       const data = await response.json();
+
+      console.log(data)
       
       if (data.correct) {
-      //   setUser(prevUser => ({
-      //   ...prevUser,
-      //   points: prevUser.points + data.points
-      // }));
-        setMessage(`Congratulations! Your solution is correct. You earned ${data.points} points! (Total: ${user.points + data.points})`);
-        speakResponse(`Congratulations! Your solution is correct. You earned ${data.points} points! Your total points are ${user.points + data.points})`);
+        // Get points earned from the solution
+        const pointsEarned = data.points;
+        
+        // Update user's points in the database
+        try {
+          const updateResponse = await fetch("/api/updatePoints", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              points: pointsEarned,
+            }),
+            credentials: 'include' // Include cookies in the request
+          });
+          
+          const updateResult = await updateResponse.json();
+          
+          if (updateResult.success) {
+            setMessage(`Congratulations! Your solution is correct. You earned ${pointsEarned} points! `);
+            speakResponse(`Congratulations! Your solution is correct. You earned ${pointsEarned} points!`);
+          } else {
+            setMessage(`Congratulations! Your solution is correct. You earned ${pointsEarned} points! But we couldn't update your total.`);
+            speakResponse(`Congratulations! Your solution is correct. You earned ${pointsEarned} points! But we couldn't update your total.`);
+            console.error("Failed to update points:", updateResult.error);
+          }
+        } catch (updateError) {
+          console.error("Error updating points:", updateError);
+          setMessage(`Congratulations! Your solution is correct. You earned ${pointsEarned} points! Points will be added to your account later.`);
+          speakResponse(`Congratulations! Your solution is correct. You earned ${pointsEarned} points! Points will be added to your account later.`);
+        }
       } else {
         setMessage("Sorry, your solution contains errors. Keep trying!");
         speakResponse("Sorry, your solution contains errors. Keep trying!");

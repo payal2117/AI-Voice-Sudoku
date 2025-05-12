@@ -124,15 +124,23 @@ def change_difficulty():
         if difficulty not in ['easy', 'medium', 'hard', 'expert']:
             return jsonify({"error": "Invalid difficulty level"}), 400
         
-        # Update the engine's current difficulty
+        # Generate a new board using the _generate_sudoku_board function directly
+        engine.game = engine._generate_sudoku_board(difficulty)
+        engine.current_board = engine.game.board
+        engine.original_board = copy.deepcopy(engine.game.board)
+        
+        # Update the current difficulty setting
         engine.current_difficulty = difficulty
-        logging.info(f"Difficulty changed to {difficulty}")
-            
-        # Return success response with the new difficulty
+        
+        logging.info(f"Changed difficulty to {difficulty} and generated new board")
+        
+        # Return success response with the new board and difficulty
         return jsonify({
             "status": "success",
+            "board": engine.current_board,
+            "original": engine.original_board,
             "difficulty": difficulty,
-            "message": f"Difficulty set to {difficulty}"
+            "message": f"Changed to {difficulty} difficulty with a new game board"
         })
     except Exception as e:
         logging.error(f"Error changing difficulty: {e}")

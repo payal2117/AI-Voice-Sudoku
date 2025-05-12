@@ -84,17 +84,16 @@ const resolvers = {
         console.error(`Error deleting player with id ${id}:`, error);
         throw new Error(`Failed to delete player with id ${id}`);
       }
-    },
-    addPoints: async (_, { id, difficulty }) => {
+    },     
+    addPoints: async (_, { id, points }) => {
       try {
         const player = await Player.findByPk(id);
         if (!player) {
           throw new Error(`Player with id ${id} not found`);
         }
         
-        const pointsToAdd = difficulty * 10;
-        
-        player.points = (player.points || 0) + pointsToAdd;
+        // Add the provided points directly
+        player.points = (player.points || 0) + points;
         
         await player.save();
         return player;
