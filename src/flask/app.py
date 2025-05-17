@@ -49,6 +49,21 @@ def get_board():
         return jsonify({"error": str(e)}), 500
     
     
+@app.route('/api/hint', methods=['POST'])
+def get_hint():
+    data = request.get_json()
+    board = data.get('board')
+    original = data.get('original')
+    difficulty = data.get('difficulty', 'medium')
+    
+    engine.current_board = board
+    engine.original_board = original
+    engine.current_difficulty = difficulty
+    
+    hint_data = engine.get_hint()
+    
+    return jsonify(hint_data)
+
 @app.route('/api/new_game', methods=['POST'])
 def new_game():
     data = request.get_json()
@@ -95,8 +110,6 @@ def submit_board():
             # Calculate points based on difficulty
             points = calculate_points(difficulty)
             
-            # In a real-world scenario, you would save these points to a database
-            # For now, we'll just return them
             logging.info(f"User completed {difficulty} sudoku and earned {points} points")
             
             return jsonify({

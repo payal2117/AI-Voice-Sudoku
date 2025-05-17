@@ -105,7 +105,6 @@ class VoiceSudokuEngine:
             
         except Exception as e:
             logging.error(f"Error generating Sudoku board: {e}")
-            # Fallback to the default board generation if custom generation fails
             return Sudoku(3, 3).difficulty(2)  # Default to medium difficulty
     
     def listen_command(self):
@@ -113,8 +112,8 @@ class VoiceSudokuEngine:
         try:
             with sr.Microphone() as source:
                 print("Listening...")
-                self.recognizer.adjust_for_ambient_noise(source, duration=1)
-                audio = self.recognizer.listen(source, timeout=8, phrase_time_limit=10)
+                self.recognizer.adjust_for_ambient_noise(source, duration=0.5)
+                audio = self.recognizer.listen(source, timeout=5, phrase_time_limit=8)
                 
                 print("Processing speech...")
                 text = self.recognizer.recognize_google(audio)
@@ -144,7 +143,7 @@ class VoiceSudokuEngine:
         - "logout"
         
         2. Game commands:
-        - Cell placement: "place [value] in row [x] column [y]"
+        - Cell placement: "place [value] in row [x] column [y]" or "place [value] in column [x] row [y]"
         - Navigation: "go to [leaderboard/game/home]"
         - Game control: "new game", "solve", "hint", "check solution", "submit solution"
         - Difficulty: "change difficulty to [easy/medium/hard/expert]"
@@ -423,22 +422,24 @@ class VoiceSudokuEngine:
             return f"An error occurred: {str(e)}"
     
     def read_row(self, row_index):
-        """Read the contents of a specific row"""
-        row = self.current_board[row_index]
+        if row_index < 1 or row_index > len(self.current_board):
+            return "Invalid row index."
+        row = self.current_board[row_index - 1]
         values = [str(x) if x != 0 else "empty" for x in row]
-        return f"Row {row_index + 1} contains: " + ", ".join(values)
+        return f"Row {row_index} contains: " + ", ".join(values)
+    
 
     def read_column(self, col_index):
-        """Read the contents of a specific column"""
-        column = [self.current_board[row][col_index] for row in range(9)]
+        if col_index < 1 or col_index > 9:
+            return "Invalid column index."
+        column = [self.current_board[row][col_index - 1] for row in range(9)]
         values = [str(x) if x != 0 else "empty" for x in column]
-        return f"Column {col_index + 1} contains: " + ", ".join(values)
+        return f"Column {col_index} contains: " + ", ".join(values)
 
     def read_cell(self, row_index, col_index):
-        """Read the contents of a specific cell"""
-        value = self.current_board[row_index][col_index]
+        value = self.current_board[row_index - 1][col_index - 1]
         cell_status = "pre-filled" if self.original_board[row_index][col_index] != 0 else "user-filled" if value != 0 else "empty"
-        return f"Cell at row {row_index + 1}, column {col_index + 1} is {cell_status} with value {value if value != 0 else 'none'}"
+        return f"Cell at row {row_index}, column {col_index} is {cell_status} with value {value if value != 0 else 'none'}"
 
     def explain_rules(self):
         """Explain the rules of Sudoku"""
@@ -632,3 +633,183 @@ class VoiceSudokuEngine:
             processed_command = self.process_command(command)
             response = self.update_game(processed_command)
             self.speak(response)
+            
+    def get_hint(self):
+        """Provide an intelligent hint using Gemini AI with better fallback handling"""
+        try:
+            # First check if board is complete
+            if self.is_board_complete():
+                return {
+                    "hint": "The board is already complete!",
+                    "status": "complete"
+                }
+
+            # Check if board is valid (no conflicts)
+            if not self.is_board_valid():
+                conflicts = self.find_conflicts()
+                return {
+                    "hint": f"Your board has conflicts in {', '.join(conflicts[:3])}. Fix these first.",
+                    "status": "conflict"
+                }
+
+            # Try AI hint first
+            ai_hint = self.get_ai_hint()
+            if ai_hint:
+                return ai_hint
+
+            # Fallback to basic algorithmic hint
+            basic_hint = self.get_basic_hint()
+            if basic_hint:
+                return basic_hint
+
+            # If all else fails
+            return {
+                "hint": "I can't find any obvious moves. Try looking for numbers that can only go in one cell in a row, column, or 3x3 box.",
+                "status": "strategy"
+            }
+
+        except Exception as e:
+            logging.error(f"Error in get_hint: {e}")
+            return {
+                "hint": "There was an error generating a hint. Please try again.",
+                "status": "error"
+            }
+
+    def get_ai_hint(self):
+        """Get hint from Gemini AI with better error handling"""
+        try:
+            board_str = self.board_to_string(self.current_board)
+            original_str = self.board_to_string(self.original_board)
+
+            prompt = f"""
+            Analyze this Sudoku board and suggest the best next move:
+
+            Current Board (0 = empty):
+            {board_str}
+
+            Original Pre-filled Cells (*):
+            {original_str}
+
+            Provide:
+            1. Row, column and value for best next move
+            2. Explanation of why this move is good
+            3. Strategy being used
+            4. Difficulty level of the move (beginner/intermediate/advanced)
+
+            Return JSON with these fields:
+            - row (1-9)
+            - column (1-9)
+            - value (1-9)
+            - explanation
+            - strategy
+            - difficulty
+            - alternatives (array of alternative moves)
+            """
+            
+            response = self.model.generate_content(prompt)
+            hint_text = response.text.strip()
+            
+            # Clean the response
+            for wrapper in ['```json', '```']:
+                if hint_text.startswith(wrapper) and hint_text.endswith(wrapper):
+                    hint_text = hint_text[len(wrapper):-len(wrapper)].strip()
+
+            hint_data = json.loads(hint_text)
+            
+            # Validate the hint
+            row = hint_data.get('row', 1) - 1
+            col = hint_data.get('column', 1) - 1
+            value = hint_data.get('value', 1)
+            
+            if (0 <= row <= 8 and 0 <= col <= 8 and 1 <= value <= 9 and 
+                self.current_board[row][col] == 0 and 
+                self.is_valid_move(row, col, value)):
+                
+                explanation = hint_data.get('explanation', 'This is a good move.')
+                strategy = hint_data.get('strategy', 'logical deduction')
+                difficulty = hint_data.get('difficulty', 'intermediate')
+                
+                return {
+                    "hint": f"AI Hint ({difficulty}): Place {value} at row {row+1}, column {col+1}. {explanation} (Strategy: {strategy})",
+                    "row": row,
+                    "col": col,
+                    "value": value,
+                    "status": "hint"
+                }
+                
+        except Exception as e:
+            logging.warning(f"AI hint failed, falling back to basic: {e}")
+            return None
+
+    def get_basic_hint(self):
+        """Algorithmic hint finder with multiple strategies"""
+        # Strategy 1: Find cells with only one possible value
+        for row in range(9):
+            for col in range(9):
+                if self.current_board[row][col] == 0:
+                    possible = self.get_possible_values(row, col)
+                    if len(possible) == 1:
+                        return {
+                            "hint": f"Basic Hint: You must place {possible[0]} at row {row+1}, column {col+1} as it's the only possible number here.",
+                            "row": row,
+                            "col": col,
+                            "value": possible[0],
+                            "status": "hint"
+                        }
+
+        # Strategy 2: Find numbers that can only go in one place in a row/column/box
+        hint = self.find_unique_candidate()
+        if hint:
+            return hint
+
+        # Strategy 3: Find obvious pairs/triples
+        hint = self.find_obvious_pairs()
+        if hint:
+            return hint
+
+        return None
+
+    def get_possible_values(self, row, col):
+        """Get all possible values for a cell"""
+        if self.current_board[row][col] != 0:
+            return []
+        
+        used = set()
+        # Check row
+        used.update(self.current_board[row])
+        # Check column
+        used.update(self.current_board[r][col] for r in range(9))
+        # Check box
+        box_row, box_col = row // 3 * 3, col // 3 * 3
+        used.update(
+            self.current_board[box_row + i][box_col + j]
+            for i in range(3) for j in range(3)
+        )
+        
+        return [num for num in range(1, 10) if num not in used]
+
+    def is_board_valid(self):
+        """Check if current board has no conflicts"""
+        # Check rows
+        for row in self.current_board:
+            nums = [n for n in row if n != 0]
+            if len(nums) != len(set(nums)):
+                return False
+        
+        # Check columns
+        for col in range(9):
+            nums = [self.current_board[row][col] for row in range(9) if self.current_board[row][col] != 0]
+            if len(nums) != len(set(nums)):
+                return False
+        
+        # Check boxes
+        for box_row in range(0, 9, 3):
+            for box_col in range(0, 9, 3):
+                nums = [
+                    self.current_board[box_row + i][box_col + j]
+                    for i in range(3) for j in range(3)
+                    if self.current_board[box_row + i][box_col + j] != 0
+                ]
+                if len(nums) != len(set(nums)):
+                    return False
+        return True
