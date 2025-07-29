@@ -951,30 +951,30 @@ const processCommand = async (commandText) => {
         {showHelp && (
           <div className="p-4 bg-yellow-50 border-b">
             <h3 className="font-medium text-black mb-2">Voice Commands:</h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-2 text-sm">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-2 text-sm">              
               <div className="flex items-center gap-2">
                 <span className="w-2 h-2 bg-blue-500 rounded-full"></span>
-                <span className="text-black px-2 py-1 rounded text-opacity-100 bg-opacity-100">"Place 5 in row 3 column 7"</span>
+                <span className="text-black px-2 py-1 rounded text-opacity-100 bg-opacity-100">&quot;Place 5 in row 3 column 7&quot;</span>
               </div>
               <div className="flex items-center gap-2">
                 <span className="w-2 h-2 bg-blue-500 rounded-full"></span>
-                <span className="text-black px-2 py-1 rounded text-opacity-100 bg-opacity-100">"Give me a hint"</span>
+                <span className="text-black px-2 py-1 rounded text-opacity-100 bg-opacity-100">&quot;Give me a hint&quot;</span>
               </div>
               <div className="flex items-center gap-2">
                 <span className="w-2 h-2 bg-blue-500 rounded-full"></span>
-                <span className="text-black px-2 py-1 rounded text-opacity-100 bg-opacity-100">"Read the board"</span>
+                <span className="text-black px-2 py-1 rounded text-opacity-100 bg-opacity-100">&quot;Read the board&quot;</span>
               </div>
               <div className="flex items-center gap-2">
                 <span className="w-2 h-2 bg-blue-500 rounded-full"></span>
-                <span className="text-black px-2 py-1 rounded text-opacity-100 bg-opacity-100">"Start a new game"</span>
+                <span className="text-black px-2 py-1 rounded text-opacity-100 bg-opacity-100">&quot;Start a new game&quot;</span>
               </div>
               <div className="flex items-center gap-2">
                 <span className="w-2 h-2 bg-blue-500 rounded-full"></span>
-                <span className="text-black px-2 py-1 rounded text-opacity-100 bg-opacity-100">"Change difficulty to hard"</span>
+                <span className="text-black px-2 py-1 rounded text-opacity-100 bg-opacity-100">&quot;Change difficulty to hard&quot;</span>
               </div>
               <div className="flex items-center gap-2">
                 <span className="w-2 h-2 bg-blue-500 rounded-full"></span>
-                <span className="text-black px-2 py-1 rounded text-opacity-100 bg-opacity-100">"Explain the rules"</span>
+                <span className="text-black px-2 py-1 rounded text-opacity-100 bg-opacity-100">&quot;Explain the rules&quot;</span>
               </div>
             </div>
           </div>
@@ -1009,9 +1009,8 @@ const processCommand = async (commandText) => {
         </div>
 
         {/* Footer */}
-        <div className="p-4 text-center text-sm text-gray-500 border-t">
-          <p>AI Voice Sudoku - For visually impaired users and language learners</p>
-          <p className="mt-1">Say "explain rules" for instructions on how to play</p>
+        <div className="p-4 text-center text-sm text-gray-500 border-t">          <p>AI Voice Sudoku - For visually impaired users and language learners</p>
+          <p className="mt-1">Say &quot;explain rules&quot; for instructions on how to play</p>
         </div>
       </div>
     </div>
